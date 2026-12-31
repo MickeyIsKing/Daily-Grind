@@ -194,7 +194,7 @@ textarea.code{width:100%;border-radius:12px;border:1px solid var(--border);backg
    text/photo + location, and a gym coach) runs bring-your-own-key: each
    person pastes their own OpenAI/Anthropic/Gemini API key in Setup, it is
    stored only in their browser, and requests go straight from their phone
-   to that provider. No key -> manual/quick-log food and rule-based coach. */
+   to that provider. No key -> manual food entry and rule-based coach. */
 var CUE = "3-sec eccentric · pause in the stretch · squeeze";
 var MISSIONS = {
   upper:{title:"UPPER PUMP + MOBILITY",subtitle:"Home reset day — light bonus frequency, never sore for Tuesday",where:"Apartment gym · 30–40 min · RPE 6–7",emoji:"🏠",color:"#2dd4ff",exercises:[
@@ -319,7 +319,7 @@ var STORE_KEY = "daily-mission-shareable-v1";
    box for everyone; editable in Setup if the repo ever moves. */
 var DEFAULT_PAGES_URL = "https://mickeyisking.github.io/Daily-Grind/";
 var storageOK = true;
-function blankStore(){return {days:{},overrides:{},profile:null,compete:{groupName:"",groupCode:"",friends:[]},settings:{pagesUrl:DEFAULT_PAGES_URL,shortcutName:"Daily Grind Steps",setupDismissed:false,profileSkipped:false,rest:{auto:true,seconds:90,muted:false},notifyRecap:false,lastRecapShown:"",ai:{provider:"",apiKey:"",model:""}}};}
+function blankStore(){return {days:{},overrides:{},profile:null,compete:{groupName:"",groupCode:"",friends:[]},settings:{pagesUrl:DEFAULT_PAGES_URL,shortcutName:"Daily Grind Steps",setupDismissed:false,profileSkipped:false,onboarded:false,wizardStep:1,rest:{auto:true,seconds:90,muted:false},notifyRecap:false,lastRecapShown:"",ai:{provider:"",apiKey:"",model:""}}};}
 function numOr(v,fallback){var n=Number(v);return isFinite(n)?n:fallback;}
 function normalizeStore(s){
   var out=blankStore();
@@ -333,6 +333,8 @@ function normalizeStore(s){
       clean.stepsSource=d.stepsSource==="shortcut"||d.stepsSource==="manual"?d.stepsSource:null;
       clean.stepsSyncedAt=typeof d.stepsSyncedAt==="string"?d.stepsSyncedAt:null;
       clean.bodyWeightLb=d.bodyWeightLb!=null&&isFinite(Number(d.bodyWeightLb))?Number(d.bodyWeightLb):null;
+      clean.bodyFatPct=d.bodyFatPct!=null&&isFinite(Number(d.bodyFatPct))?Number(d.bodyFatPct):null;
+      clean.muscleMassLb=d.muscleMassLb!=null&&isFinite(Number(d.muscleMassLb))?Number(d.muscleMassLb):null;
       clean.waterOz=Math.max(0,numOr(d.waterOz,0));
       clean.winddownDone=!!d.winddownDone;
       clean.missionOverride=d.missionOverride&&MISSIONS[d.missionOverride]?d.missionOverride:null;
@@ -373,7 +375,10 @@ function normalizeStore(s){
       age:p.age!=null&&isFinite(Number(p.age))?Number(p.age):null,
       sex:["male","female"].indexOf(p.sex)>=0?p.sex:"",
       activity:["sedentary","light","moderate","active","athlete"].indexOf(p.activity)>=0?p.activity:"moderate",
-      goal:["recomp","cut","build"].indexOf(p.goal)>=0?p.goal:"recomp"
+      goal:["recomp","cut","build"].indexOf(p.goal)>=0?p.goal:"recomp",
+      bodyFatPct:p.bodyFatPct!=null&&isFinite(Number(p.bodyFatPct))?Number(p.bodyFatPct):null,
+      muscleMassLb:p.muscleMassLb!=null&&isFinite(Number(p.muscleMassLb))?Number(p.muscleMassLb):null,
+      statsSource:["manual","apple","withings"].indexOf(p.statsSource)>=0?p.statsSource:"manual"
     };
     if(!out.profile.name&&out.profile.weightLb==null)out.profile=null;
   }
@@ -382,6 +387,8 @@ function normalizeStore(s){
     if(typeof s.settings.shortcutName==="string"&&s.settings.shortcutName.trim())out.settings.shortcutName=s.settings.shortcutName.trim()==="Daily Mission Steps"?"Daily Grind Steps":s.settings.shortcutName.trim();
     out.settings.setupDismissed=!!s.settings.setupDismissed;
     out.settings.profileSkipped=!!s.settings.profileSkipped;
+    out.settings.onboarded=!!s.settings.onboarded;
+    out.settings.wizardStep=[1,2,3,4].indexOf(Number(s.settings.wizardStep))>=0?Number(s.settings.wizardStep):1;
     if(s.settings.ai&&typeof s.settings.ai==="object"){
       var ai=s.settings.ai;
       out.settings.ai={
@@ -410,6 +417,7 @@ function normalizeStore(s){
     out.settings.notifyRecap=!!s.settings.notifyRecap;
     out.settings.lastRecapShown=typeof s.settings.lastRecapShown==="string"?s.settings.lastRecapShown:"";
   }
+  if(out.profile||out.settings.profileSkipped)out.settings.onboarded=true;
   return out;
 }
 var store = blankStore();
@@ -419,7 +427,7 @@ try{
 }catch(e){ storageOK = false; }
 if(navigator.storage&&navigator.storage.persist){try{navigator.storage.persist();}catch(e){}}
 function isBlankDay(d){
-  return !d.steps&&d.bodyWeightLb==null&&!d.waterOz&&!d.winddownDone&&!d.missionOverride&&
+  return !d.steps&&d.bodyWeightLb==null&&d.bodyFatPct==null&&d.muscleMassLb==null&&!d.waterOz&&!d.missionOverride&&
     !Object.keys(d.exercises).length&&!Object.keys(d.sets).length&&!d.meals.length&&
     !d.journal.brainDump&&!d.journal.tomorrow1&&!d.journal.tomorrow2&&!d.journal.tomorrow3&&
     !d.journal.cobraDone&&!d.journal.rollerDone&&!d.journal.mobilityDone;
@@ -490,7 +498,7 @@ function localDateStr(d){d=d||new Date();return d.getFullYear()+"-"+String(d.get
 function parseDate(s){return new Date(s+"T12:00:00");}
 function shift(s,days){var d=parseDate(s);d.setDate(d.getDate()+days);return localDateStr(d);}
 function mondayOf(s){var d=parseDate(s);var dow=(d.getDay()+6)%7;d.setDate(d.getDate()-dow);return localDateStr(d);}
-function blankDay(){return {steps:0,stepsSource:null,stepsSyncedAt:null,bodyWeightLb:null,waterOz:0,winddownDone:false,missionOverride:null,exercises:{},sets:{},meals:[],journal:{brainDump:"",tomorrow1:"",tomorrow2:"",tomorrow3:"",cobraDone:false,rollerDone:false,mobilityDone:false,mobilityFocus:""}};}
+function blankDay(){return {steps:0,stepsSource:null,stepsSyncedAt:null,bodyWeightLb:null,bodyFatPct:null,muscleMassLb:null,waterOz:0,winddownDone:false,missionOverride:null,exercises:{},sets:{},meals:[],journal:{brainDump:"",tomorrow1:"",tomorrow2:"",tomorrow3:"",cobraDone:false,rollerDone:false,mobilityDone:false,mobilityFocus:""}};}
 function day(date){if(!store.days[date]) store.days[date]=blankDay();var d=store.days[date];if(!d.journal)d.journal=blankDay().journal;if(!d.exercises)d.exercises={};if(!d.sets)d.sets={};if(!d.meals)d.meals=[];return d;}
 function peekDay(date){return store.days[date]||blankDay();}
 function missionFor(date,override){if(override&&MISSIONS[override])return override;return DEFAULT_BY_DOW[parseDate(date).getDay()]||"active";}
@@ -498,9 +506,19 @@ function proteinOf(date){return peekDay(date).meals.reduce(function(s,m){return 
 var KNOWN_EXERCISES={};
 Object.keys(MISSIONS).forEach(function(k){MISSIONS[k].exercises.forEach(function(e){KNOWN_EXERCISES[e.key]=true;});});
 function exDoneCount(date){var ex=peekDay(date).exercises;return Object.keys(ex).filter(function(k){return ex[k]&&KNOWN_EXERCISES[k];}).length;}
+function winddownParts(date){
+  var j=peekDay(date).journal||{};
+  return [
+    {key:"journal",label:"Journal brain dump (20+ characters)",done:!!(j.brainDump&&j.brainDump.trim().length>=20)},
+    {key:"mobility",label:"Mobility routine finished",done:!!j.mobilityDone},
+    {key:"cobra",label:"Cobra timer finished (3 min)",done:!!j.cobraDone},
+    {key:"roller",label:"Foam-roller timer finished (5 min)",done:!!j.rollerDone}
+  ];
+}
+function winddownDone(date){return winddownParts(date).every(function(x){return x.done;});}
 function big5Of(date){
   var d=peekDay(date),p=proteinOf(date),ex=exDoneCount(date),g=goals();
-  return {steps:d.steps>=g.stepsTick,protein:p>=g.proteinTick,trainWalk:ex>0||d.steps>=g.stepsTick,water:d.waterOz>=g.water,winddown:!!d.winddownDone||!!(d.journal&&d.journal.mobilityDone)};
+  return {steps:d.steps>=g.stepsTick,protein:p>=g.proteinTick,trainWalk:ex>0||d.steps>=g.stepsTick,water:d.waterOz>=g.water,winddown:winddownDone(date)};
 }
 function big5Count(date){var b=big5Of(date);return [b.steps,b.protein,b.trainWalk,b.water,b.winddown].filter(Boolean).length;}
 function stepsMiles(n){return (n/2000).toFixed(1);}
@@ -612,7 +630,7 @@ function bossFor(date){
   return {sessions:sessions,big5Days:big5Days};
 }
 /* ---------- UI state ---------- */
-var ui={date:localDateStr(),tab:"mission",openSection:null,editingTarget:null,mealForm:{desc:"",protein:"",cal:"",carbs:"",fat:"",photo:null,aiPhoto:null,place:"",geo:null,aiNote:""},mealError:"",aiBusy:"",aiError:"",aiTargets:{},aiTargetsDate:null,aiCoachTip:"",coachError:"",coachApplied:false,coachSource:"",targetError:"",deletedMeal:null,resetArmed:false,importArmed:false,videoFor:null,prCelebration:null,recapBanner:"",mobility:{focus:"",idx:0,left:0,running:false,done:false},competeMsg:""};
+var ui={date:localDateStr(),tab:"mission",openSection:null,editingTarget:null,mealForm:{desc:"",protein:"",cal:"",carbs:"",fat:"",photo:null,aiPhoto:null,place:"",geo:null,aiNote:""},mealError:"",aiBusy:"",aiError:"",aiTargets:{},aiTargetsDate:null,aiCoachTip:"",coachError:"",coachApplied:false,coachSource:"",targetError:"",deletedMeal:null,resetArmed:false,importArmed:false,videoFor:null,prCelebration:null,recapBanner:"",mobility:{focus:"",idx:0,left:0,running:false,done:false},competeMsg:"",nearby:{status:"idle",places:[],error:""}};
 var timers={cobra:{left:180,running:false,date:null},roller:{left:300,running:false,date:null}};
 setInterval(function(){
   ["cobra","roller"].forEach(function(k){
@@ -687,6 +705,7 @@ function render(){
   var y=window.scrollY||0;
   renderNav();
   var app=document.getElementById("app");
+  if(!store.settings.onboarded){document.getElementById("bottomnav").innerHTML="";app.innerHTML=wizardHTML();if(y)window.scrollTo(0,y);return;}
   if(ui.tab==="mission")app.innerHTML=missionHTML();
   else if(ui.tab==="week")app.innerHTML=weekHTML();
   else if(ui.tab==="compete")app.innerHTML=competeHTML();
@@ -740,7 +759,62 @@ function profileFormHTML(prefix){
     '<p class="dim" style="font-size:14px">Built from your body: protein ≈ 0.8–1.0g per lb depending on goal, water ≈ half your weight in ounces, calories from weight/height/age/activity, steps from activity.'+
     (g.personalized?" Right now: <b>"+g.protein+"g protein</b> · <b>"+g.water+" oz water</b> · <b>"+g.steps.toLocaleString()+" steps</b>"+(g.calories?" · <b>~"+g.calories.toLocaleString()+" cal</b>":"")+(b?" · BMI "+b:"")+" a day.":"")+
     " Logging a new weight in Steps updates them automatically.</p>"+
+    '<div class="grid2" style="margin-top:.5rem">'+
+    '<div class="field"><label for="'+prefix+'-bodyfat">BODY FAT % (optional, smart scale)</label><input id="'+prefix+'-bodyfat" inputmode="decimal" value="'+(p.bodyFatPct==null?"":p.bodyFatPct)+'" placeholder="e.g. 18.5"></div>'+
+    '<div class="field"><label for="'+prefix+'-muscle">MUSCLE MASS LB (optional)</label><input id="'+prefix+'-muscle" inputmode="decimal" value="'+(p.muscleMassLb==null?"":p.muscleMassLb)+'" placeholder="e.g. 82"></div></div>'+
+    '<div class="field" style="margin-top:.5rem"><label for="'+prefix+'-source">WHERE DO YOUR STATS COME FROM?</label><select id="'+prefix+'-source">'+
+    [["manual","✏️ Manual — I type them in"],["apple","🍎 Apple Health — via the Sync Steps Shortcut"],["withings","⚖️ Withings / smart scale — I copy weight, body fat & muscle mass"]].map(function(o){
+      return '<option value="'+o[0]+'"'+((p.statsSource||"manual")===o[0]?" selected":"")+">"+o[1]+"</option>";
+    }).join("")+"</select></div>"+
+    '<p class="dim" style="font-size:14px">🍎 <b>Apple Health:</b> the one-tap Shortcut (Setup tab) syncs steps and can also return weight / body fat / muscle mass if your scale writes them to Health. ⚖️ <b>Withings:</b> a static page can\'t log into Withings for you (that needs a server), so open the Withings app and copy the three numbers here — 20 seconds after a weigh-in. <a href="https://healthmate.withings.com/" target="_blank" rel="noopener">Open Withings</a>. Either way, logging a new weight updates your goals.</p>'+
     '<button type="button" class="bigbtn" style="background:var(--accent);color:var(--on-accent)" data-action="save-profile" data-prefix="'+prefix+'">💾 SAVE MY PROFILE & GOALS</button>';
+}
+
+function wizardHTML(){
+  var step=store.settings.wizardStep||1;
+  var head='<div class="stack"><section class="card" style="border-color:var(--gold)" aria-label="Daily Grind setup">'+
+    '<p style="font-size:12px;font-weight:900;letter-spacing:.12em;margin:0">👋 WELCOME TO THE DAILY GRIND · SETUP '+step+' OF 4</p>'+
+    '<div class="bar" style="height:12px;margin:.6rem 0" role="progressbar" aria-label="Setup step '+step+' of 4" aria-valuenow="'+step+'" aria-valuemax="4"><div style="width:'+(step*25)+'%;background:var(--gold)"></div></div>';
+  var nav=function(back,nextLabel,nextAction){
+    return '<div class="row" style="margin-top:1rem">'+(back?'<button type="button" class="btn ghost" data-action="wiz-back">‹ Back</button>':"")+
+      '<button type="button" class="bigbtn" style="background:var(--accent);color:var(--on-accent);flex:1" data-action="'+nextAction+'">'+nextLabel+'</button></div>';
+  };
+  if(step===1){
+    return head+'<h2 class="fd" style="font-size:24px">1️⃣ WHO ARE YOU, GRINDER?</h2>'+
+      '<p class="dim">Your goals are built from your body — protein, calories, water and steps. Name, weight, height and age are required to continue; body fat / muscle mass are optional smart-scale extras. Everything stays on this phone.</p>'+
+      profileFormHTML("onboard")+
+      '<p class="dim" style="font-size:14px">Saving is required — no skipping this step, because every quest target comes from these numbers. You can edit them anytime in Setup.</p></section></div>';
+  }
+  if(step===2){
+    return head+'<h2 class="fd" style="font-size:24px">2️⃣ PUT IT ON YOUR HOME SCREEN 📱</h2>'+
+      '<p class="dim">So it opens like a real app and your logs always land in the same place.</p>'+
+      '<p class="dim"><b>iPhone (Safari):</b></p><ol class="steps-list">'+
+      '<li>Tap the <b>Share</b> button (square with arrow) → <b>Add to Home Screen</b>.</li>'+
+      '<li>If you see an <b>“Open as Web App”</b> toggle, turn it <b>OFF</b> — that keeps one copy of your data and lets synced Apple Health steps land in the right place.</li>'+
+      '<li>Name it <b>Daily Grind</b> → <b>Add</b>.</li></ol>'+
+      '<p class="dim"><b>Android (Chrome):</b> ⋮ menu → <b>Add to Home screen / Install app</b> → Add.</p>'+
+      nav(true,"✓ Done — next","wiz-next")+
+      '<div class="row" style="margin-top:.5rem"><button type="button" class="btn ghost" data-action="wiz-next">I\'ll do it later</button></div></section></div>';
+  }
+  if(step===3){
+    return head+'<h2 class="fd" style="font-size:24px">3️⃣ HOW THE GRIND WORKS ⚔️</h2>'+
+      '<ul class="steps-list">'+
+      '<li><b>Big Boy 5:</b> five daily quests — Steps, Protein, Train or Walk, Water, Wind-Down. Every quest is <b>earned</b> by actually doing it; nothing hand-ticks.</li>'+
+      '<li><b>XP, no randomness:</b> each quest = <b>20 XP</b> (100/day), Perfect Day 5/5 = +50, completed exercise +10, full workout +30, new PR +25. Your headline score is <b>x/5 quests today</b>.</li>'+
+      '<li><b>Your guy:</b> starts a Pocket Nerd and gains size and armor — Iron Squire, Grind Knight, Armored Titan, Final Boss — as quests, streak and level climb. Consistency you can see.</li>'+
+      '<li><b>Compete:</b> swap share codes with friends, compare today\'s x/5 and armor on the leaderboard, and drop the end-of-day report in the group chat.</li>'+
+      '<li><b>Weekly recap + boss battle</b> in the Week tab; trophies and PR history in Trophies.</li></ul>'+
+      nav(true,"Got it — next","wiz-next")+'</section></div>';
+  }
+  return head+'<h2 class="fd" style="font-size:24px">4️⃣ ADD YOUR AI KEY 🤖 <span class="pill">STRONGLY RECOMMENDED</span></h2>'+
+    '<p class="dim"><b>With your own AI key you gain:</b> 📸 photo or typed food → instant macro estimates, 📍 location-aware meal suggestions refined for the actual place, and 🎯 AI-refined target weight × reps inline on each exercise from your logged lifts.</p>'+
+    '<p class="dim"><b>Without it</b> everything still works — manual food entry, rule-based targets, nearby-place suggestions — you just type more numbers yourself.</p>'+
+    '<ol class="steps-list"><li>Pick a provider below and tap its get-a-key link (OpenAI / Anthropic Claude / Google Gemini).</li>'+
+    '<li>Create a free API key there and add a few dollars of credit — a ChatGPT Plus / Claude Pro subscription does <b>not</b> include one. Each estimate costs a fraction of a cent.</li>'+
+    '<li>Paste the key below and tap <b>Save</b>. It is stored only on this phone, sent only to that provider when you tap an AI button, and left out of backups.</li></ol>'+
+    aiSetupHTML()+
+    nav(true,"🚀 Finish — start grinding","wiz-finish")+
+    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn ghost" data-action="wiz-finish">Skip for now — add it later in Setup</button></div></section></div>';
 }
 function missionHTML(){
   var date=ui.date,d=day(date),type=missionFor(date,d.missionOverride),mission=MISSIONS[type];
@@ -756,7 +830,7 @@ function missionHTML(){
     {section:"food",label:"Protein ~"+perMeal+"g / meal",icon:"🥩",done:b.protein,color:"#ff5a4e",fraction:protein/g.protein,detail:protein+"g / "+g.protein+"g today · ticks at "+g.proteinTick+"g"},
     {section:"exercise",label:"Train or Walk",icon:"🏋️",done:b.trainWalk,color:mission.color,fraction:doneCount/mission.exercises.length,detail:allDone?"Mission complete!":doneCount+"/"+mission.exercises.length+" quest items"},
     {section:"water",label:g.water+" oz Water",icon:"💧",done:b.water,color:"#2dd4ff",fraction:d.waterOz/g.water,detail:d.waterOz+" / "+g.water+" oz today"},
-    {section:"winddown",label:"Wind-Down by 10 PM",icon:"🌙",done:b.winddown,color:"#c4b5fd",fraction:((b.winddown?1:0)+(d.journal.cobraDone?1:0)+(d.journal.rollerDone?1:0))/3,detail:"Journal · cobra · phone away"}
+    {section:"winddown",label:"Wind-Down by 10 PM",icon:"🌙",done:b.winddown,color:"#c4b5fd",fraction:winddownParts(date).filter(function(x){return x.done;}).length/4,detail:"Earned only · "+winddownParts(date).filter(function(x){return x.done;}).length+"/4 done: journal · mobility · cobra · roller"}
   ];
   var big5Done=big5.filter(function(x){return x.done;}).length;
   var circ=2*Math.PI*34;
@@ -772,14 +846,6 @@ function missionHTML(){
     html+='<section class="card" style="border-color:var(--gold)"><h2 class="fd" style="font-size:19px">🔮 FUTURE DAY — PLANNING ONLY</h2>'+
       '<p class="dim" style="margin:.4rem 0">You can preview this day and swap its mission in the Week tab, but logging unlocks when the day actually arrives. No farming XP from the future. 😤</p>'+
       '<button type="button" class="btn primary" data-action="today">Back to today</button></section>';
-  }
-  if(!store.profile&&!store.settings.profileSkipped){
-    html+='<section class="card" style="border-color:var(--gold)"><h2 class="fd" style="font-size:20px">👋 WELCOME TO THE DAILY GRIND</h2>'+
-      '<p class="dim" style="margin:.4rem 0">Tell the app who you are and it builds <b>your</b> protein, calorie, water and step goals from your body and activity — your data stays on your phone, nobody else sees it. '+
-      'Then put it on your home screen and set up one-tap Apple Health steps in the Setup tab.</p>'+
-      profileFormHTML("onboard")+
-      '<div class="row" style="margin-top:.5rem"><button type="button" class="btn ghost" data-action="skip-profile">Skip for now</button>'+
-      '<button type="button" class="btn ghost" data-action="tab" data-tab="setup">⚙️ Phone + steps setup</button></div></section>';
   }
   var yIntentions=peekDay(shift(date,-1)).journal;
   var intentions=[yIntentions.tomorrow1,yIntentions.tomorrow2,yIntentions.tomorrow3].filter(function(s){return s&&s.trim();});
@@ -815,7 +881,7 @@ function missionHTML(){
   html+=accordion("food","🥩 FOOD","🥩","#ff5a4e",protein+"/"+g.protein+"g protein · "+d.meals.length+" meal"+(d.meals.length===1?"":"s")+" logged · "+calories.toLocaleString()+" cal",protein/g.protein,protein>=g.protein,foodHTML());
   html+=accordion("water","💧 WATER","💧","#2dd4ff",d.waterOz+" / "+g.water+" oz today",d.waterOz/g.water,b.water,waterHTML());
   html+=accordion("steps","👟 STEPS","👟","#7CFC9A",d.steps.toLocaleString()+" steps ≈ "+stepsMiles(d.steps)+" mi · goal "+(g.steps/1000)+"k ≈ "+stepsMiles(g.steps)+" mi"+(d.stepsSource==="shortcut"?" · 🍎 synced":""),d.steps/g.steps,b.steps,stepsHTML());
-  html+=accordion("winddown","🌙 WIND-DOWN","🌙","#c4b5fd",b.winddown?"Banked ✓ · journal · cobra · foam roller":"Journal · cobra · foam roller · by 10 PM",((b.winddown?1:0)+(d.journal.cobraDone?1:0)+(d.journal.rollerDone?1:0))/3,b.winddown,winddownHTML());
+  html+=accordion("winddown","🌙 WIND-DOWN","🌙","#c4b5fd",b.winddown?"Banked ✓ · all 4 sub-items earned":"Earned only · "+winddownParts(date).filter(function(x){return x.done;}).length+"/4 · journal · mobility · cobra · roller",winddownParts(date).filter(function(x){return x.done;}).length/4,b.winddown,winddownHTML());
   html+="</div>";
   html+='<div class="floatbtns" id="floatbtns" style="display:'+((window.scrollY||0)>500?"flex":"none")+'"><button type="button" data-action="top" aria-label="Back to top">↑ Top</button><button type="button" data-action="collapse" aria-label="Collapse all sections">⇈ Collapse all</button></div>';
   html+="</div>";
@@ -961,9 +1027,7 @@ function foodHTML(){
       '<button type="button" class="btn ghost" data-action="delete-meal" data-id="'+m.id+'" aria-label="Delete meal '+esc(m.description)+'">🗑️</button></div>';
     }).join("")+"</div>";
   }
-  html+='<div class="row" style="margin-top:1rem">'+[["🍳 BBB eggs + beef","Big Boy Breakfast",48,650],["🥤 Protein shake","Protein shake",30,160],["🍗 Chicken + rice","Chicken + rice",50,700],["🥣 Greek yogurt","Greek yogurt",20,180]].map(function(q){
-    return '<button type="button" class="btn dashed" data-action="quick-meal" data-name="'+esc(q[1])+'" data-grams="'+q[2]+'" data-cal="'+q[3]+'" aria-label="Quick log '+esc(q[1])+" "+q[2]+" grams protein, about "+q[3]+' calories">'+q[0]+" · "+q[2]+"g · ~"+q[3]+" cal</button>";
-  }).join("")+"</div>";
+  html+=nearbyFoodHTML();
   html+='<form id="meal-form" style="margin-top:1rem;display:flex;flex-direction:column;gap:.5rem">'+
     '<div class="field"><label for="meal-desc">MEAL</label><input id="meal-desc" data-meal-field="desc" value="'+esc(f.desc)+'" placeholder="e.g. chicken thigh + rice bowl"></div>'+
     '<div class="grid2">'+
@@ -974,6 +1038,99 @@ function foodHTML(){
     (ui.mealError?'<p id="meal-error" role="alert" style="color:var(--coral);font-weight:900;margin:0">'+esc(ui.mealError)+"</p>":"")+
     '<button type="submit" class="bigbtn" style="background:var(--coral);color:#fff">＋ LOG MEAL</button></form></div>';
   return html;
+}
+
+/* ---------- location meal suggestions (OpenStreetMap, no key) ---------- */
+function cuisineSuggestion(name,cuisine,amenity){
+  var t=(name+" "+cuisine+" "+amenity).toLowerCase();
+  function has(){for(var i=0;i<arguments.length;i++)if(t.indexOf(arguments[i])>=0)return true;return false;}
+  if(has("chipotle","mexican","burrito","taco"))return {order:"Double-chicken burrito bowl, light rice, extra fajita veg, salsa instead of sour cream",protein:62,cal:780};
+  if(has("sushi","japanese","ramen"))return {order:"Sashimi combo + a salmon roll, miso soup — skip the tempura rolls",protein:48,cal:640};
+  if(has("barbecue","bbq","smoke"))return {order:"Lean brisket or turkey plate, sauce on the side, green beans over fries",protein:58,cal:820};
+  if(has("burger","fast_food","mcdonald","wendy","whataburger"))return {order:"Double grilled-chicken or double-patty burger, no mayo, side salad instead of fries",protein:52,cal:760};
+  if(has("chicken","wing"))return {order:"Grilled chicken plate or naked wings with dry rub, veggie side",protein:55,cal:700};
+  if(has("pizza","italian"))return {order:"Thin-crust chicken/veggie pizza, 2–3 slices max, side salad first",protein:42,cal:800};
+  if(has("thai","vietnamese","pho"))return {order:"Chicken/beef pho or basil chicken with extra protein, easy on the rice",protein:46,cal:680};
+  if(has("indian","curry"))return {order:"Tandoori chicken or chicken tikka, half rice, raita over extra naan",protein:50,cal:760};
+  if(has("mediterranean","greek","kebab","shawarma"))return {order:"Chicken shawarma plate, extra chicken, salad + hummus, light pita",protein:54,cal:740};
+  if(has("steak","grill"))return {order:"Sirloin or grilled chicken, double veg instead of fries, sauce on the side",protein:60,cal:800};
+  if(has("cafe","coffee","bakery","breakfast","diner"))return {order:"Egg-white + turkey scramble or Greek yogurt bowl with protein add-on",protein:40,cal:560};
+  if(has("salad","healthy","poke","smoothie"))return {order:"Double-protein poke/salad bowl, sauce light, brown rice or greens base",protein:48,cal:620};
+  if(has("seafood","fish"))return {order:"Grilled fish or shrimp plate, double veg, butter/sauce on the side",protein:52,cal:680};
+  if(has("sandwich","deli","sub"))return {order:"Double turkey/chicken sub, mustard over mayo, baked chips or fruit",protein:46,cal:700};
+  return {order:"Grilled chicken or lean beef entrée, double veg, sauce/dressing on the side",protein:50,cal:750};
+}
+function nearbyFoodHTML(){
+  var n=ui.nearby;
+  var html='<div class="aipanel" style="margin-top:1rem"><p class="font-display" style="margin:0">📍 WHAT CAN I EAT NEAR ME?</p>'+
+    '<p class="dim" style="margin:.35rem 0">Uses your location (rounded) to find real nearby restaurants on OpenStreetMap and suggests a high-protein order at each. Tap one to prefill the meal log — numbers stay editable'+(aiReady()?", and your AI can refine the pick for that exact place":"")+'.</p>';
+  if(n.status==="loading")html+='<p style="font-weight:900">⏳ Finding places near you…</p>';
+  else if(n.status==="error")html+='<p role="alert" style="color:var(--coral);font-weight:900">'+esc(n.error)+'</p>';
+  else if(n.status==="done"&&!n.places.length)html+='<p style="font-weight:900">No restaurants found within ~1 mile on OpenStreetMap. That happens in residential areas — type the meal manually'+(aiReady()?" or use the AI estimate above":"")+'.</p>';
+  if(n.places.length){
+    html+='<div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.5rem">'+n.places.map(function(pl,i){
+      return '<div style="border:2px solid var(--border);border-radius:14px;padding:.6rem .75rem"><b>'+esc(pl.name)+'</b> <span class="dim" style="font-size:13px">'+esc(pl.cuisine||pl.amenity||"restaurant")+(pl.distM!=null?" · "+(pl.distM<1609?Math.round(pl.distM)+" m":(pl.distM/1609).toFixed(1)+" mi"):"")+'</span>'+
+        '<p style="margin:.3rem 0;font-weight:700">🍽️ Order: '+esc(pl.suggestion.order)+' <span class="pill" style="background:var(--coral);color:#fff">~'+pl.suggestion.protein+'g · ~'+pl.suggestion.cal+' cal</span></p>'+
+        '<div class="row"><button type="button" class="btn primary" data-action="nearby-pick" data-index="'+i+'">Use this — prefill log</button>'+
+        (aiReady()?'<button type="button" class="btn" style="background:var(--gold);color:#000" data-action="nearby-ai" data-index="'+i+'" '+(ui.aiBusy==="nearby"?"disabled":"")+'>✨ AI refine for this place</button>':"")+"</div></div>";
+    }).join("")+"</div>";
+  }
+  html+='<div class="row" style="margin-top:.6rem"><button type="button" class="btn dark" data-action="nearby-food" '+(n.status==="loading"?"disabled":"")+'>📍 '+(n.places.length?"Refresh nearby places":"Find food near me")+'</button></div></div>';
+  return html;
+}
+function findNearbyFood(){
+  if(ui.nearby.status==="loading")return;
+  if(!navigator.geolocation){ui.nearby={status:"error",places:[],error:"Location isn't available in this browser — type the meal manually below."};render();return;}
+  ui.nearby={status:"loading",places:[],error:""};render();
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var lat=Math.round(pos.coords.latitude*1000)/1000,lng=Math.round(pos.coords.longitude*1000)/1000;
+    ui.mealForm.geo={lat:Math.round(lat*100)/100,lng:Math.round(lng*100)/100};
+    var q='[out:json][timeout:15];(node["amenity"~"restaurant|fast_food|cafe"](around:1600,'+lat+','+lng+');way["amenity"~"restaurant|fast_food|cafe"](around:1600,'+lat+','+lng+'););out center 40;';
+    fetch("https://overpass-api.de/api/interpreter",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"data="+encodeURIComponent(q)})
+    .then(function(res){if(!res.ok)throw new Error("HTTP "+res.status);return res.json();})
+    .then(function(data){
+      var seen={},places=[];
+      (data.elements||[]).forEach(function(el){
+        var tags=el.tags||{},name=(tags.name||"").trim();if(!name||seen[name.toLowerCase()])return;seen[name.toLowerCase()]=true;
+        var plat=el.lat!=null?el.lat:(el.center&&el.center.lat),plng=el.lon!=null?el.lon:(el.center&&el.center.lon);
+        var distM=null;
+        if(plat!=null&&plng!=null){var dLat=(plat-lat)*111320,dLng=(plng-lng)*111320*Math.cos(lat*Math.PI/180);distM=Math.round(Math.sqrt(dLat*dLat+dLng*dLng));}
+        var cuisine=(tags.cuisine||"").replace(/_/g," ");
+        places.push({name:name,cuisine:cuisine,amenity:tags.amenity||"",distM:distM,suggestion:cuisineSuggestion(name,cuisine,tags.amenity||"")});
+      });
+      places.sort(function(a,b){return (a.distM==null?9e9:a.distM)-(b.distM==null?9e9:b.distM);});
+      ui.nearby={status:"done",places:places.slice(0,8),error:""};render();
+    }).catch(function(){
+      ui.nearby={status:"error",places:[],error:"Couldn't reach the map service (offline or busy) — no fake suggestions here. Type the meal manually"+(aiReady()?" or use the AI estimate above":"")+", then try again."};render();
+    });
+  },function(){
+    ui.nearby={status:"error",places:[],error:"Location permission wasn't granted, so no nearby suggestions — nothing is faked. Type the meal manually below, or allow location and tap again."};render();
+  },{timeout:10000,maximumAge:300000});
+}
+function aiRefineNearby(idx){
+  var pl=ui.nearby.places[idx];if(!pl||ui.aiBusy)return;
+  ui.aiBusy="nearby";render();
+  var g=goals(),left=Math.max(0,g.protein-proteinOf(ui.date));
+  var prompt="You are a nutrition coach inside a fitness app. The user is near this real place: "+pl.name+(pl.cuisine?" ("+pl.cuisine+")":"")+(ui.mealForm.geo?". Approximate location (rounded): "+ui.mealForm.geo.lat+", "+ui.mealForm.geo.lng:"")+".\n"+
+    "They need about "+left+"g more protein today (goal "+g.protein+"g"+(g.calories?", ~"+g.calories+" cal/day":"")+").\n"+
+    "Suggest ONE specific high-protein order at this place (use its real menu style if it's a known chain; otherwise typical dishes for the cuisine). Realistic macros for one person's portion.\n"+
+    'Reply with ONLY a JSON object: {"description":"short meal name incl. place","order":"what to order, one sentence","protein":grams,"calories":kcal,"carbs":grams,"fat":grams,"note":"one short sentence why"}';
+  aiCall(prompt,null).then(function(text){
+    var r=parseAIJson(text);
+    var num=function(v){var n=Math.round(Number(v));return isFinite(n)&&n>=0?n:null;};
+    if(num(r.protein)===null)throw new Error("AI reply had no usable protein number.");
+    ui.mealForm.desc=String(r.description||(pl.name+" — "+(r.order||pl.suggestion.order))).slice(0,120);
+    ui.mealForm.protein=String(Math.min(300,num(r.protein)));
+    if(num(r.calories)!==null)ui.mealForm.cal=String(Math.min(5000,num(r.calories)));
+    if(num(r.carbs)!==null)ui.mealForm.carbs=String(num(r.carbs));
+    if(num(r.fat)!==null)ui.mealForm.fat=String(num(r.fat));
+    ui.mealForm.place=pl.name;
+    ui.mealForm.aiNote="✨ AI pick at "+pl.name+": "+String(r.order||"").slice(0,200)+(r.note?" — "+String(r.note).slice(0,160):"")+" Review/edit below, then LOG MEAL.";
+    ui.mealError="";
+    showNotice("✨ AI suggestion for "+pl.name+" prefilled below — review, then log it.",true);
+  }).catch(function(e){
+    showNotice("AI refine failed: "+(e&&e.message?e.message:e)+" The map suggestion still works — tap Use this.");
+  }).finally(function(){ui.aiBusy="";render();});
 }
 function waterHTML(){
   var d=day(ui.date),g=goals(),glassCount=g.water/10,glasses=Math.min(glassCount,Math.floor(d.waterOz/10)),partialOz=d.waterOz%10;
@@ -1018,7 +1175,7 @@ function timerHTML(key,label,seconds,done){
     '<p class="font-display" id="timer-'+key+'" style="font-size:36px;margin:.25rem 0">'+Math.floor(t.left/60)+":"+String(t.left%60).padStart(2,"0")+"</p>"+
     '<div class="row"><button type="button" class="btn dark" data-action="timer-toggle" data-key="'+key+'" data-seconds="'+seconds+'" aria-label="'+(t.running?"Pause":"Start")+" "+esc(label)+' timer">'+(t.running?"⏸ Pause":"▶ Start")+"</button>"+
     '<button type="button" class="btn" data-action="timer-reset" data-key="'+key+'" data-seconds="'+seconds+'" aria-label="Reset '+esc(label)+' timer">↺ Reset</button>'+
-    '<button type="button" class="btn" data-action="timer-done" data-key="'+key+'" aria-pressed="'+done+'" aria-label="Mark '+esc(label)+" "+(done?"not done":"done")+'">'+(done?"Undo":"Did it")+"</button></div></div>";
+    (done?'<button type="button" class="btn" data-action="timer-done" data-key="'+key+'" aria-pressed="true" aria-label="Undo '+esc(label)+'">Undo</button>':'<span class="dim" style="font-size:13px;font-weight:800">Finish the timer to earn it — no hand-tick.</span>')+"</div></div>";
 }
 function winddownHTML(){
   var d=day(ui.date),j=d.journal;
@@ -1029,8 +1186,9 @@ function winddownHTML(){
     '<p style="font-size:12px;font-weight:900;letter-spacing:.12em;color:rgba(255,255,255,.6);margin:0">SLEEP MAXXING · BOTH COACHES\' #1 PILLAR</p>'+
     '<h3 class="fd" style="font-size:24px;position:relative;margin-top:.25rem">WIND-DOWN MODE</h3>'+
     '<p class="sub">Dim lights by 9, phone on the charger, in bed 10:30. Tomorrow: '+tm.emoji+" "+esc(tm.title)+".</p>"+
-    '<button type="button" class="btn" style="position:relative;margin-top:.5rem;'+(d.winddownDone?"background:#c6ff3e;color:#000":"background:rgba(255,255,255,.15);color:#fff")+'" data-action="winddown-toggle" aria-pressed="'+!!d.winddownDone+'">'+
-    (d.winddownDone?"✓ WIND-DOWN BANKED — quest done":"TICK WIND-DOWN — quest +20 XP")+"</button></section>"+
+    '<p style="position:relative;font-weight:900;margin:.5rem 0 0">'+(winddownDone(ui.date)?"✓ WIND-DOWN BANKED — all 4 earned, quest +20 XP":"🔒 Earned only — no hand-ticking. Finish every sub-item below and the quest ticks itself ("+winddownParts(ui.date).filter(function(x){return x.done;}).length+"/4).")+"</p></section>"+
+    '<section class="card" aria-label="Wind-down checklist"><h3 class="fd" style="font-size:18px">🌙 WIND-DOWN CHECKLIST — '+winddownParts(ui.date).filter(function(x){return x.done;}).length+'/4</h3><ul class="steps-list">'+
+    winddownParts(ui.date).map(function(x){return "<li>"+(x.done?"✅ ":"⬜ ")+esc(x.label)+"</li>";}).join("")+"</ul></section>"+
     '<section aria-label="Left-Right journaling"><h3 class="fd" style="font-size:20px">📓 LEFT PAGE — BRAIN DUMP</h3>'+
     '<p class="dim">Everything still spinning from today. Get it out of your head, onto the page.</p>'+
     '<div class="field"><label for="journal-brain"><span class="sr">Brain dump journal</span></label><textarea id="journal-brain" data-journal-field="brainDump" rows="5" placeholder="Work stuff, life stuff, random 2 AM thoughts — dump it all…">'+esc(j.brainDump)+"</textarea></div>"+
@@ -1133,12 +1291,27 @@ function trophyHTML(){
     '<p class="dim">✨ Paint the month blue. Consistency beats perfection — B+ body, A+ streak.</p></section></div>';
   return html;
 }
+
+function bodyStatsHTML(){
+  var d=day(localDateStr()),p=store.profile||{};
+  var rows=Object.keys(store.days).sort().reverse().filter(function(ds){var x=store.days[ds];return x.bodyWeightLb!=null||x.bodyFatPct!=null||x.muscleMassLb!=null;}).slice(0,7);
+  return '<section class="card" style="border-color:var(--cyan)"><h2 class="fd" style="font-size:22px">⚖️ BODY STATS LOG</h2>'+
+    '<p class="dim">Weigh in (Apple Health Shortcut, Withings/smart scale, or manual) and log it here — weight updates your goals, body fat and muscle mass track the recomp.</p>'+
+    '<div class="grid2"><div class="field"><label for="bs-weight">WEIGHT LB</label><input id="bs-weight" inputmode="decimal" value="'+(d.bodyWeightLb==null?"":d.bodyWeightLb)+'" placeholder="e.g. 180"></div>'+
+    '<div class="field"><label for="bs-bodyfat">BODY FAT %</label><input id="bs-bodyfat" inputmode="decimal" value="'+(d.bodyFatPct==null?"":d.bodyFatPct)+'" placeholder="e.g. 18.5"></div>'+
+    '<div class="field"><label for="bs-muscle">MUSCLE MASS LB</label><input id="bs-muscle" inputmode="decimal" value="'+(d.muscleMassLb==null?"":d.muscleMassLb)+'" placeholder="e.g. 82"></div></div>'+
+    '<button type="button" class="bigbtn" style="background:var(--cyan);color:#000;margin-top:.75rem" data-action="log-body-stats">⚖️ LOG TODAY\'S STATS</button>'+
+    (rows.length?'<ul class="steps-list" style="margin-top:.75rem">'+rows.map(function(ds){var x=store.days[ds];
+      return "<li><b>"+esc(ds)+"</b>"+(x.bodyWeightLb!=null?" · "+x.bodyWeightLb+" lb":"")+(x.bodyFatPct!=null?" · "+x.bodyFatPct+"% body fat":"")+(x.muscleMassLb!=null?" · "+x.muscleMassLb+" lb muscle":"")+"</li>";}).join("")+"</ul>":"")+
+    "</section>";
+}
 function setupHTML(){
   var url=pagesUrl();
   var html='<div class="stack">';
   html+='<section class="card" style="border-color:var(--gold)"><h2 class="fd" style="font-size:22px">👤 YOUR PROFILE & GOALS</h2>'+
     '<p class="dim">Name, weight, height, age and activity live only on this phone and build your protein, calorie, water and step goals everywhere in the app.</p>'+
     profileFormHTML("setup")+"</section>";
+  html+=bodyStatsHTML();
   html+=xpRulesHTML();
   html+='<section class="card" style="border-color:var(--cyan)"><h2 class="fd" style="font-size:22px">⚙️ SETUP & SHARING</h2>'+
     '<p class="dim">This is the Daily Grind: one web page anyone can open, add to their home screen, and use with <b>their own data saved on their own phone</b>. '+
@@ -1202,7 +1375,7 @@ function setupHTML(){
    Food: typed description and/or photo (+ optional place / approx location)
    -> editable macro estimate. Gym coach: AI-refined suggested target shown
    inline on each exercise, in the same place as the rule-based target.
-   No key -> manual/quick-log food and rule-based progression, as before. */
+   No key -> manual food entry and rule-based progression, as before. */
 var AI_PROVIDERS={
   openai:{label:"OpenAI (ChatGPT)",model:"gpt-4o-mini",keyUrl:"https://platform.openai.com/api-keys",keyHint:"platform.openai.com → API keys"},
   anthropic:{label:"Anthropic (Claude)",model:"claude-3-5-haiku-latest",keyUrl:"https://console.anthropic.com/settings/keys",keyHint:"console.anthropic.com → API keys"},
@@ -1218,7 +1391,7 @@ function aiSetupHTML(){
   var c=aiConfig(),saved=aiReady();
   var html='<section class="card" id="ai-setup" style="border-color:var(--gold);scroll-margin-top:1rem"><h2 class="fd" style="font-size:22px">🤖 YOUR AI — BRING YOUR OWN KEY</h2>'+
     '<p class="dim">Connect <b>your</b> AI and it works throughout the app: type or photograph food and it estimates the macros (using the restaurant/place if you add it), and it refines the suggested target weight × reps inline on each exercise from your logged lifts.</p>'+
-    '<p class="dim">This page has no server, so there is no shared AI account — each person uses their own API key and pays their own provider (typically a fraction of a cent per food estimate). A ChatGPT Plus / Claude Pro subscription does <b>not</b> include an API key; you create one free at the provider and add a few dollars of credit. No key? Everything still works: manual + quick-log food, rule-based targets.</p>'+
+    '<p class="dim">This page has no server, so there is no shared AI account — each person uses their own API key and pays their own provider (typically a fraction of a cent per food estimate). A ChatGPT Plus / Claude Pro subscription does <b>not</b> include an API key; you create one free at the provider and add a few dollars of credit. No key? Everything still works: manual food entry, nearby-place suggestions, rule-based targets.</p>'+
     (saved?'<p style="font-weight:900;color:var(--accent)">✅ '+esc(AI_PROVIDERS[c.provider].label)+" connected · model <code>"+esc(c.model)+"</code> · key saved only on this phone</p>":"")+
     '<div class="field"><label for="ai-provider">AI PROVIDER</label><select id="ai-provider">'+
     '<option value=""'+(!c.provider?" selected":"")+">Choose your AI…</option>"+
@@ -1241,7 +1414,7 @@ function aiFoodPanelHTML(){
   var f=ui.mealForm,busy=ui.aiBusy==="food";
   var html='<div class="aipanel"><p class="font-display" style="margin:0">✨ AI MACRO ESTIMATE</p>';
   if(!aiReady()){
-    html+='<p class="dim" style="margin:.35rem 0">Type the food above or snap a photo, and your own AI can estimate protein, calories, carbs and fat — add your key once in Setup. Until then, type the macros yourself or use quick-log below.</p>'+
+    html+='<p class="dim" style="margin:.35rem 0">Type the food above or snap a photo, and your own AI can estimate protein, calories, carbs and fat — add your key once in Setup. Until then, type the macros yourself below.</p>'+
       '<button type="button" class="btn primary" data-action="add-ai-key">🤖 Add my AI key</button></div>';
     return html;
   }
@@ -1384,7 +1557,7 @@ function aiEstimateFood(){
     f.aiNote="✨ AI estimate"+(r.confidence?" ("+r.confidence+" confidence)":"")+(r.note?": "+String(r.note).slice(0,220):"")+" — review/edit the numbers below, then LOG MEAL.";
     ui.mealError="";
   }).catch(function(e){
-    ui.aiError="AI estimate failed: "+(e&&e.message?e.message:e)+" Your typed food is untouched — type the macros yourself or use quick-log below.";
+    ui.aiError="AI estimate failed: "+(e&&e.message?e.message:e)+" Your typed food is untouched — type the macros yourself below.";
   }).finally(function(){ui.aiBusy="";render();});
 }
 function liftHistory(ex,limit){
@@ -1866,7 +2039,7 @@ function mobilityNext(){
     m.running=false;m.done=true;m.left=0;
     var j=day(ui.date).journal;
     j.mobilityDone=true;j.mobilityFocus=m.focus;save();
-    showNotice("🧘 Mobility done — Wind-Down quest ticked. +20 XP quest banked.",true);
+    showNotice(winddownDone(ui.date)?"🧘 Mobility done — that was the last piece. Wind-Down quest ticked! +20 XP":"🧘 Mobility done — "+winddownParts(ui.date).filter(function(x){return x.done;}).length+"/4 wind-down pieces earned.",true);
     render();return;
   }
   m.idx++;m.left=routine[m.idx][1];
@@ -1876,7 +2049,7 @@ function mobilityHTML(){
   var j=day(ui.date).journal,m=ui.mobility;
   var focus=m.focus||j.mobilityFocus||"";
   var html='<section class="card" aria-label="Mobility" style="border-color:#c4b5fd"><h3 class="fd" style="font-size:20px">🧘 MOBILITY — PICK YOUR FOCUS</h3>'+
-    '<p class="dim" style="font-size:14px;margin:.3rem 0">What feels tight? Pick an area and get a guided 3–5 minute routine. Finishing it ticks the Wind-Down quest.'+
+    '<p class="dim" style="font-size:14px;margin:.3rem 0">What feels tight? Pick an area and get a guided 3–5 minute routine. Finishing it earns the mobility piece of Wind-Down (journal + cobra + roller complete the quest).'+
     (j.mobilityDone?' <b>Done today ✓</b>':"")+"</p>"+
     '<div class="row">'+Object.keys(MOBILITY).map(function(k){
       return '<button type="button" class="chipbtn'+(focus===k?" on":"")+'" data-action="mobility-focus" data-focus="'+k+'" aria-pressed="'+(focus===k)+'">'+MOBILITY[k].label+" · "+Math.round(mobilityTotal(k)/60)+" min</button>";
@@ -1892,7 +2065,7 @@ function mobilityHTML(){
     }
     html+='<div class="row" style="margin-top:.6rem">'+
       '<button type="button" class="btn primary" data-action="mobility-start">'+(m.focus===focus&&m.running?"⏸ Pause":m.focus===focus&&m.left>0&&!m.done?"▶ Resume":"▶ Start routine")+"</button>"+
-      (m.focus===focus&&!m.done?'<button type="button" class="btn ghost" data-action="mobility-next">⏭ Next stretch</button><button type="button" class="btn ghost" data-action="mobility-reset">↺ Restart</button>':"")+
+      (m.focus===focus&&!m.done?'<button type="button" class="btn ghost" data-action="mobility-reset">↺ Restart</button><span class="dim" style="font-size:13px;font-weight:800">Timer must run to earn it.</span>':"")+
       "</div>";
   }
   return html+"</section>";
@@ -1973,13 +2146,45 @@ document.addEventListener("click",function(ev){
     if(ft!==null&&(isNaN(ft)||ft<3||ft>8)){showNotice("Height feet looks off — like 5.");return;}
     if(inch!==null&&(isNaN(inch)||inch<0||inch>=12)){showNotice("Height inches should be 0–11 (12 inches = another foot).");return;}
     if(age!==null&&(isNaN(age)||age<10||age>110)){showNotice("Age looks off — like 27.");return;}
+    var bodyFat=val("bodyfat")===""?null:Number(val("bodyfat"));
+    var muscle=val("muscle")===""?null:Number(val("muscle"));
+    if(bodyFat!==null&&(isNaN(bodyFat)||bodyFat<2||bodyFat>70)){showNotice("Body fat % looks off — like 18.5, or leave it blank.");return;}
+    if(muscle!==null&&(isNaN(muscle)||muscle<20||muscle>400||(weight!==null&&muscle>=weight))){showNotice("Muscle mass looks off — pounds, less than your total weight, or leave it blank.");return;}
+    if(pre==="onboard"){
+      if(!name){showNotice("Your name is required — your guy needs someone to armor up for.");return;}
+      if(weight===null){showNotice("Weight is required — it builds your protein, water and calorie goals.");return;}
+      if(ft===null){showNotice("Height is required — feet (and inches) for the calorie math.");return;}
+      if(age===null){showNotice("Age is required — it feeds the calorie math.");return;}
+    }
     if(!name&&weight===null){showNotice("Give the app at least a name or a weight — weight is what builds your goals.");return;}
     store.profile={name:name,weightLb:weight,heightFt:ft,heightIn:inch,age:age,
-      sex:val("sex"),activity:val("activity")||"moderate",goal:val("goal")||"recomp"};
+      sex:val("sex"),activity:val("activity")||"moderate",goal:val("goal")||"recomp",
+      bodyFatPct:bodyFat,muscleMassLb:muscle,statsSource:val("source")||"manual"};
     store.settings.profileSkipped=false;
-    save();render();
+    var todayD=day(localDateStr());
+    if(weight!==null)todayD.bodyWeightLb=weight;
+    if(bodyFat!==null)todayD.bodyFatPct=bodyFat;
+    if(muscle!==null)todayD.muscleMassLb=muscle;
+    if(pre==="onboard")store.settings.wizardStep=2;
+    save();render();window.scrollTo(0,0);
     var g=goals();
     showNotice("👑 Profile saved"+(name?", "+name:"")+" — goals: "+g.protein+"g protein · "+g.water+" oz water · "+g.steps.toLocaleString()+" steps"+(g.calories?" · ~"+g.calories.toLocaleString()+" cal":"")+" a day.",true);
+  }
+  else if(action==="wiz-next"){store.settings.wizardStep=Math.min(4,(store.settings.wizardStep||1)+1);save();render();window.scrollTo(0,0);}
+  else if(action==="wiz-back"){store.settings.wizardStep=Math.max(1,(store.settings.wizardStep||1)-1);save();render();window.scrollTo(0,0);}
+  else if(action==="wiz-finish"){store.settings.onboarded=true;store.settings.wizardStep=1;ui.tab="mission";save();render();window.scrollTo(0,0);showNotice("🚀 Welcome to the Grind"+(store.profile&&store.profile.name?", "+store.profile.name:"")+" — Big Boy 5 starts now. x/5, let's go.",true);}
+  else if(action==="log-body-stats"){
+    var gv=function(id){var n=document.getElementById(id);return n&&n.value.trim()!==""?Number(n.value):null;};
+    var bw=gv("bs-weight"),bf=gv("bs-bodyfat"),mm=gv("bs-muscle");
+    if(bw===null&&bf===null&&mm===null){showNotice("Type at least one stat first.");return;}
+    if(bw!==null&&(isNaN(bw)||bw<50||bw>1000)){showNotice("Weight needs to be in pounds, like 180.");return;}
+    if(bf!==null&&(isNaN(bf)||bf<2||bf>70)){showNotice("Body fat % looks off — like 18.5.");return;}
+    if(mm!==null&&(isNaN(mm)||mm<20||mm>400)){showNotice("Muscle mass looks off — pounds, like 82.");return;}
+    var td=day(localDateStr());
+    if(bw!==null){td.bodyWeightLb=bw;if(store.profile)store.profile.weightLb=bw;}
+    if(bf!==null){td.bodyFatPct=bf;if(store.profile)store.profile.bodyFatPct=bf;}
+    if(mm!==null){td.muscleMassLb=mm;if(store.profile)store.profile.muscleMassLb=mm;}
+    save();render();showNotice("⚖️ Body stats logged — goals updated: "+goals().protein+"g protein · "+goals().water+" oz water.",true);
   }
   else if(action==="toggle-section"){var s=el.getAttribute("data-section");ui.openSection=ui.openSection===s?null:s;render();}
   else if(action==="jump"){
@@ -2100,7 +2305,16 @@ document.addEventListener("click",function(ev){
     ui.editingTarget=null;ui.targetError="";save();render();
   }
   else if(action==="clear-target"){delete store.overrides[el.getAttribute("data-key")+":"+el.getAttribute("data-index")];ui.editingTarget=null;save();render();}
-  else if(action==="quick-meal"){addMeal(el.getAttribute("data-name"),Number(el.getAttribute("data-grams")),Number(el.getAttribute("data-cal"))||0,0,null);}
+  else if(action==="nearby-food"){findNearbyFood();}
+  else if(action==="nearby-pick"){
+    var pl=ui.nearby.places[Number(el.getAttribute("data-index"))];
+    if(pl){ui.mealForm.desc=(pl.name+" — "+pl.suggestion.order).slice(0,120);
+      ui.mealForm.protein=String(pl.suggestion.protein);ui.mealForm.cal=String(pl.suggestion.cal);
+      ui.mealForm.place=pl.name;ui.mealError="";
+      ui.mealForm.aiNote="📍 Nearby suggestion at "+pl.name+" prefilled — adjust the numbers to what you actually ate, then LOG MEAL.";
+      render();var md=document.getElementById("meal-desc");if(md)md.scrollIntoView({behavior:"smooth",block:"center"});}
+  }
+  else if(action==="nearby-ai"){aiRefineNearby(Number(el.getAttribute("data-index")));}
   else if(action==="delete-meal"){
     var id=Number(el.getAttribute("data-id")),idx=d.meals.findIndex(function(m){return m.id===id;});
     if(idx>=0){ui.deletedMeal={meal:d.meals[idx],index:idx,date:ui.date};d.meals.splice(idx,1);save();render();
@@ -2166,7 +2380,7 @@ document.addEventListener("click",function(ev){
     }
     else showNotice("Type your weight in lb first (50–1,000).");
   }
-  else if(action==="winddown-toggle"){d.winddownDone=!d.winddownDone;save();render();}
+  else if(action==="winddown-toggle"){showNotice("🔒 Wind-Down is earned only — finish journal, mobility, cobra and roller and it ticks itself.");}
   else if(action==="timer-toggle"){
     var tk=el.getAttribute("data-key"),t=timers[tk];
     if(t.left===0)t.left=Number(el.getAttribute("data-seconds"));
@@ -2270,6 +2484,7 @@ document.addEventListener("change",function(ev){
     }
     el.value="";
   }
+  if(el.hasAttribute&&el.hasAttribute("data-journal-field"))render();
   if(el.hasAttribute&&el.hasAttribute("data-setting"))render();
 });
 document.addEventListener("submit",function(ev){
@@ -2316,7 +2531,7 @@ function attachPhoto(file){
     /* Shortcut statistics can arrive formatted ("8,123" or "8123.0") —
        strip everything that isn't part of the number. */
     var parseNum=function(s){if(s===null)return null;var n=Number(String(s).replace(/[^0-9.]/g,""));return isFinite(n)&&String(s).replace(/[^0-9]/g,"")!==""?n:null;};
-    var steps=parseNum(params.get("steps")),weight=parseNum(params.get("weight"));
+    var steps=parseNum(params.get("steps")),weight=parseNum(params.get("weight")),bodyFatP=parseNum(params.get("bodyfat")),muscleP=parseNum(params.get("muscle"));
     var applied=[],zeroWarning=false;
     if(steps!==null&&steps<=200000){
       var d=day(localDateStr());
@@ -2332,6 +2547,8 @@ function attachPhoto(file){
       if(store.profile)store.profile.weightLb=weight;
       applied.push(weight+" lb");
     }
+    if(bodyFatP!==null&&bodyFatP>=2&&bodyFatP<=70){day(localDateStr()).bodyFatPct=bodyFatP;if(store.profile)store.profile.bodyFatPct=bodyFatP;applied.push(bodyFatP+"% body fat");}
+    if(muscleP!==null&&muscleP>=20&&muscleP<=400){day(localDateStr()).muscleMassLb=muscleP;if(store.profile)store.profile.muscleMassLb=muscleP;applied.push(muscleP+" lb muscle");}
     if(applied.length||zeroWarning){
       store.settings.setupDismissed=true;
       save();
