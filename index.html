@@ -195,9 +195,10 @@ textarea.code{width:100%;border-radius:12px;border:1px solid var(--border);backg
    person pastes their own OpenAI/Anthropic/Gemini API key in Setup, it is
    stored only in their browser, and requests go straight from their phone
    to that provider. No key -> manual food entry and rule-based coach. Optional cloud sync
-   (Setup tab) mirrors today's summary to the person's own Supabase
-   project and powers a live Compete leaderboard; the app is fully
-   local-first and works with no backend at all. */
+   (Setup tab) mirrors today's summary to the shared Daily Grind Supabase
+   project and powers a live Compete leaderboard. Cloud accounts are
+   username-only (anonymous Supabase sign-in, no email in the critical
+   path); the app is fully local-first and works with no account at all. */
 var CUE = "3-sec eccentric · pause in the stretch · squeeze";
 var MISSIONS = {
   upper:{title:"UPPER PUMP + MOBILITY",subtitle:"Home reset day — light bonus frequency, never sore for Tuesday",where:"Apartment gym · 30–40 min · RPE 6–7",emoji:"🏠",color:"#2dd4ff",exercises:[
@@ -321,6 +322,12 @@ var STORE_KEY = "daily-mission-shareable-v1";
 /* The owner's published address. Pre-filled so Sync Steps works out of the
    box for everyone; editable in Setup if the repo ever moves. */
 var DEFAULT_PAGES_URL = "https://mickeyisking.github.io/Daily-Grind/";
+/* Shared Daily Grind backend, pre-filled so friends never paste keys.
+   The publishable key is client-safe by design (row-level security is
+   what protects data); both stay editable under Setup -> Cloud sync ->
+   Advanced if the backend ever moves. Never a service_role key here. */
+var DEFAULT_CLOUD_URL = "https://ultaynvlxgyxdikderyu.supabase.co";
+var DEFAULT_CLOUD_KEY = "sb_publishable_iSZMLyvN26Q9o90DaH9W6w_o-uuxSIG";
 var storageOK = true;
 function blankStore(){return {days:{},overrides:{},profile:null,compete:{groupName:"",groupCode:"",friends:[]},settings:{pagesUrl:DEFAULT_PAGES_URL,shortcutName:"Daily Grind Steps",setupDismissed:false,profileSkipped:false,onboarded:false,wizardStep:1,rest:{auto:true,seconds:90,muted:false},notifyRecap:false,lastRecapShown:"",ai:{provider:"",apiKey:"",model:""}}};}
 function numOr(v,fallback){var n=Number(v);return isFinite(n)?n:fallback;}
@@ -743,7 +750,18 @@ function accordion(id,title,icon,color,summary,fraction,done,body){
     (open?'<div class="accbody">'+body+"</div>":"")+"</section>";
 }
 function profileFormHTML(prefix){
-  var p=store.profile||{name:"",weightLb:"",heightFt:"",heightIn:"",age:"",sex:"",activity:"moderate",goal:"recomp"};
+  var base=store.profile||{name:"",weightLb:null,heightFt:null,heightIn:null,age:null,sex:"",activity:"moderate",goal:"recomp",bodyFatPct:null,muscleMassLb:null,statsSource:"manual"};
+  /* Pre-fill what's already known: today's synced/logged body stats and
+     the cloud username/display name, so step 3 only asks what's missing.
+     Anything already in the profile always wins. */
+  var todayStats=peekDay(localDateStr());
+  var p={name:base.name||cloudState.displayName||cloudState.username||"",
+    weightLb:base.weightLb!=null?base.weightLb:todayStats.bodyWeightLb,
+    heightFt:base.heightFt,heightIn:base.heightIn,age:base.age,sex:base.sex||"",
+    activity:base.activity||"moderate",goal:base.goal||"recomp",
+    bodyFatPct:base.bodyFatPct!=null?base.bodyFatPct:todayStats.bodyFatPct,
+    muscleMassLb:base.muscleMassLb!=null?base.muscleMassLb:todayStats.muscleMassLb,
+    statsSource:base.statsSource||(cloudConnected()?"apple":"manual")};
   var g=goals(),b=bmi();
   return '<div class="grid2">'+
     '<div class="field"><label for="'+prefix+'-name">YOUR NAME</label><input id="'+prefix+'-name" value="'+esc(p.name)+'" placeholder="e.g. G" autocomplete="name"></div>'+
@@ -774,11 +792,11 @@ function profileFormHTML(prefix){
       return '<option value="'+o[0]+'"'+((p.statsSource||"manual")===o[0]?" selected":"")+">"+o[1]+"</option>";
     }).join("")+"</select></div>"+
     '<p class="dim" style="font-size:14px">🍎 <b>Apple Health:</b> the one-tap Shortcut (Setup tab) syncs steps and can also return weight / body fat / muscle mass if your scale writes them to Health. ⚖️ <b>Withings:</b> a static page can\'t log into Withings for you (that needs a server), so open the Withings app and copy the three numbers here — 20 seconds after a weigh-in. <a href="https://healthmate.withings.com/" target="_blank" rel="noopener">Open Withings</a>. Either way, logging a new weight updates your goals.</p>'+
-    '<button type="button" class="bigbtn" style="background:var(--accent);color:var(--on-accent)" data-action="save-profile" data-prefix="'+prefix+'">💾 SAVE MY PROFILE & GOALS</button>';
+    '<button type="button" class="bigbtn" style="background:var(--accent);color:var(--on-accent)" data-action="save-profile" data-prefix="'+prefix+'">'+(prefix==="onboard"?"🚀 Finish — start grinding":"💾 SAVE MY PROFILE & GOALS")+'</button>';
 }
 
 function wizardHTML(){
-  var step=store.settings.wizardStep||1;
+  var step=Math.max(1,Math.min(3,store.settings.wizardStep||1));
   var head='<div class="stack"><section class="card" style="border-color:var(--gold)" aria-label="Daily Grind setup">'+
     '<p style="font-size:12px;font-weight:900;letter-spacing:.12em;margin:0">👋 WELCOME TO THE DAILY GRIND · SETUP '+step+' OF 3</p>'+
     '<div class="bar" style="height:12px;margin:.6rem 0" role="progressbar" aria-label="Setup step '+step+' of 3" aria-valuenow="'+step+'" aria-valuemax="3"><div style="width:'+(Math.round(step*100/3))+'%;background:var(--gold)"></div></div>';
@@ -787,33 +805,61 @@ function wizardHTML(){
       '<button type="button" class="bigbtn" style="background:var(--accent);color:var(--on-accent);flex:1" data-action="'+nextAction+'">'+nextLabel+'</button></div>';
   };
   if(step===1){
-    return head+'<h2 class="fd" style="font-size:24px">1️⃣ WHO ARE YOU, GRINDER?</h2>'+
-      '<p class="dim">Your goals are built from your body — protein, calories, water and steps. Name, weight, height and age are required to continue; body fat / muscle mass are optional smart-scale extras. Everything stays on this phone.</p>'+
-      profileFormHTML("onboard")+
-      '<p class="dim" style="font-size:14px">Saving is required — no skipping this step, because every quest target comes from these numbers. You can edit them anytime in Setup.</p></section></div>';
-  }
-  if(step===2){
-    return head+'<h2 class="fd" style="font-size:24px">2️⃣ PUT IT ON YOUR HOME SCREEN 📱</h2>'+
-      '<p class="dim">So it opens like a real app and your logs always land in the same place.</p>'+
+    return head+'<h2 class="fd" style="font-size:24px">1️⃣ PUT IT ON YOUR HOME SCREEN 📱</h2>'+
+      '<p class="dim">First things first — so it opens like a real app and your logs always land in the same place.</p>'+
       '<p class="dim"><b>iPhone (Safari):</b></p><ol class="steps-list">'+
-      '<li>Tap the <b>Share</b> button (square with arrow) → <b>Add to Home Screen</b>.</li>'+
-      '<li>If you see an <b>“Open as Web App”</b> toggle, turn it <b>OFF</b> — that keeps one copy of your data and lets synced Apple Health steps land in the right place.</li>'+
-      '<li>Name it <b>Daily Grind</b> → <b>Add</b>.</li></ol>'+
+      '<li>Open this page in <b>Safari</b>, tap the <b>Share</b> button (square with arrow) → <b>Add to Home Screen</b>.</li>'+
+      '<li>If you see an <b>“Open as Web App”</b> toggle, turn it <b>OFF</b> — that keeps one copy of your data and lets synced Apple Health steps land in the right place. Leave it on and iPhone keeps two separate copies, and synced steps land in the wrong one.</li>'+
+      '<li>Name it <b>Daily Grind</b> → <b>Add</b>, then open it from that icon.</li></ol>'+
       '<p class="dim"><b>Android (Chrome):</b> ⋮ menu → <b>Add to Home screen / Install app</b> → Add.</p>'+
-      nav(true,"✓ Done — next","wiz-next")+
+      nav(false,"✓ Done — next","wiz-next")+
       '<div class="row" style="margin-top:.5rem"><button type="button" class="btn ghost" data-action="wiz-next">I\'ll do it later</button></div></section></div>';
   }
+  if(step===2){
+    var busy=cloudState.busy,connected=cloudConnected();
+    var html=head+'<h2 class="fd" style="font-size:24px">2️⃣ CONNECT APPLE HEALTH 🍎</h2>'+
+      '<p class="dim">Connect once and a Shortcut sync auto-fills your <b>steps, weight, body fat and muscle mass</b> from Apple Health — no typing them in every day. It takes a username (no email, no password) and about two minutes to build the Shortcut.</p>'+
+      '<p class="dim" id="cloud-status" role="status" style="font-weight:800">'+esc(cloudState.status||"")+'</p>';
+    if(!connected){
+      html+='<div class="field"><label for="wiz-username">CHOOSE A USERNAME (3–24 letters, numbers, _)</label>'+
+        '<input id="wiz-username" data-cloud-field="username" autocomplete="off" value="'+esc(cloudState.draft.username)+'" placeholder="e.g. mickey_grinds"></div>'+
+        '<div class="row" style="margin-top:.75rem"><button type="button" class="bigbtn" style="background:var(--accent);color:var(--on-accent);flex:1" data-action="cloud-create-account" '+(busy?"disabled":"")+'>'+
+        (busy==="create"||busy==="token"?"Creating your account…":"👤 Create my account")+'</button></div>'+
+        '<p class="dim" style="font-size:14px">⚠️ <b>Honest recovery note:</b> this account lives on this device/browser — there is no email or password to recover it with, so clearing site data loses it. We\'ll generate a sync token for your Shortcut next; keep this browser\'s data intact and you\'re set. (An optional email sign-in lives in Setup if you ever want one — it\'s rate-limited and never required.)</p>'+
+        '<div class="row" style="margin-top:1rem"><button type="button" class="btn ghost" data-action="wiz-back">‹ Back</button>'+
+        '<button type="button" class="btn ghost" data-action="wiz-next">Skip, enter manually</button></div>';
+    }else{
+      html+='<p style="font-weight:900;color:var(--accent)">✅ Connected as @'+esc(cloudState.username||cloudState.displayName||"your account")+'</p>'+
+        '<p class="dim" style="font-size:14px">⚠️ This account lives on this device/browser — clearing site data loses it (no email/password recovery). Your Shortcut token below is how Apple Health data gets in.</p>';
+      if(cloudState.tokenPlain)html+=cloudTokenOnceHTML();
+      html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">📲 BUILD THE SYNC SHORTCUT</h3>'+cloudShortcutInstructionsHTML()+
+        '<div class="row" style="margin-top:.75rem"><button type="button" class="btn dark" data-action="cloud-gen-token" '+(busy?"disabled":"")+'>'+
+        (busy==="token"?"Generating…":"🔑 Generate sync token")+'</button>'+
+        '<button type="button" class="btn ghost" data-action="cloud-revoke-token" '+(busy?"disabled":"")+'>🛑 Revoke sync token</button>'+
+        '<button type="button" class="btn ghost" data-action="cloud-sync-now" '+(busy?"disabled":"")+'>🍎 Check for synced stats</button></div>'+
+        '<p class="dim" style="font-size:13px">Generating a new token revokes the old one. Ran the Shortcut already? Tap “Check for synced stats” and your weight / body fat / muscle will pre-fill the next step.</p>'+
+        '<details style="margin-top:.75rem"><summary style="cursor:pointer;font-weight:900">✏️ Change username / display name</summary>'+
+        '<div class="grid2" style="margin-top:.5rem"><div class="field"><label for="wiz-cloud-username">USERNAME (3–24 letters, numbers, _)</label>'+
+        '<input id="wiz-cloud-username" data-cloud-field="username" autocomplete="off" value="'+esc(cloudState.draft.username)+'" placeholder="e.g. mickey_grinds"></div>'+
+        '<div class="field"><label for="wiz-cloud-display-name">DISPLAY NAME</label>'+
+        '<input id="wiz-cloud-display-name" data-cloud-field="displayName" value="'+esc(cloudState.draft.displayName)+'" placeholder="e.g. Mickey"></div></div>'+
+        '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-save-profile" '+(busy?"disabled":"")+'>💾 Save cloud profile</button></div></details>'+
+        nav(true,"✓ Done — next","wiz-next");
+    }
+    return html+'</section></div>';
+  }
   if(step===3){
-    return head+'<h2 class="fd" style="font-size:24px">3️⃣ HOW THE GRIND WORKS ⚔️</h2>'+
-      '<ul class="steps-list">'+
-      '<li><b>Big Boy 5:</b> five daily quests — Steps, Protein, Train or Walk, Water, Wind-Down. Every quest is <b>earned</b> by actually doing it; nothing hand-ticks.</li>'+
-      '<li><b>XP, no randomness:</b> each quest = <b>20 XP</b> (100/day), Perfect Day 5/5 = +50, completed exercise +10, full workout +30, new PR +25. Your headline score is <b>x/5 quests today</b>.</li>'+
-      '<li><b>Your guy:</b> starts a Pocket Nerd and gains size and armor — Iron Squire, Grind Knight, Armored Titan, Final Boss — as quests, streak and level climb. Consistency you can see.</li>'+
-      '<li><b>Compete:</b> swap share codes with friends — or go live with optional cloud sync — compare today\'s x/5 and armor on the leaderboard, and drop the end-of-day report in the group chat.</li>'+
-      '<li><b>Weekly recap + boss battle</b> in the Week tab; trophies and PR history in Trophies.</li>'+
+    var synced=peekDay(localDateStr());
+    var hasSynced=synced.bodyWeightLb!=null||synced.bodyFatPct!=null||synced.muscleMassLb!=null;
+    return head+'<h2 class="fd" style="font-size:24px">3️⃣ FILL WHAT\'S MISSING 👤</h2>'+
+      '<p class="dim">Your goals are built from your body — protein, calories, water and steps. Name, weight, height and age are required to finish; sex, activity and goal tune the math; body fat / muscle mass are optional smart-scale extras.'+
+      (hasSynced?' <b>Synced stats are pre-filled below</b> — just check them.':"")+' Everything stays on this phone (plus your cloud summary, if you connected).</p>'+
+      profileFormHTML("onboard")+
+      '<ul class="steps-list" style="margin-top:1rem">'+
+      '<li><b>Big Boy 5:</b> five daily quests — Steps, Protein, Train or Walk, Water, Wind-Down. Every quest is <b>earned</b> by actually doing it; nothing hand-ticks. Each quest = <b>20 XP</b>, Perfect Day 5/5 = +50.</li>'+
+      '<li><b>Your guy</b> gains size and armor as quests, streak and level climb. <b>Compete</b> with friends by share code or live cloud leaderboard; weekly recap + boss battle in the Week tab.</li>'+
       '<li><b>Food & targets:</b> log meals by typing the macros, use the nearby-restaurant suggestions, and follow the rule-based 🎯 targets — no paid extras needed.</li></ul>'+
-      '<p class="dim">☁️ <b>Optional cloud sync</b> lives in Setup for a live friends leaderboard and automatic Apple Health sync via Shortcut. Never required — everything works without it.</p>'+
-      nav(true,"🚀 Finish — start grinding","wiz-finish")+'</section></div>';
+      '<div class="row" style="margin-top:.5rem"><button type="button" class="btn ghost" data-action="wiz-back">‹ Back</button></div></section></div>';
   }
   return head+'</section></div>';
 }
@@ -1316,7 +1362,7 @@ function setupHTML(){
   html+=xpRulesHTML();
   html+='<section class="card" style="border-color:var(--cyan)"><h2 class="fd" style="font-size:22px">⚙️ SETUP & SHARING</h2>'+
     '<p class="dim">This is the Daily Grind: one web page anyone can open, add to their home screen, and use with <b>their own data saved on their own phone</b>. '+
-    'No account required and no server needed — optional cloud sync (below) is there if you want a live leaderboard. When the app updates, you get the new version on your next open while your logs stay put.</p>'+
+    'No account required to grind — optional cloud sync (below) adds a username account (no email) for Apple Health auto-sync and a live leaderboard. When the app updates, you get the new version on your next open while your logs stay put.</p>'+
     '<p class="dim">Steps sync with one tap through an Apple Shortcut (below). Food logging, nearby suggestions and rule-based targets are built in — no paid extras needed. Big Boy 5, per-set targets, Week boss and Trophies just work.</p></section>';
   html+='<details class="card" id="ai-advanced"><summary>🔧 Advanced: bring your own AI key (optional)</summary><div class="stack">'+aiSetupHTML()+'</div></details>';
   html+=cloudSetupHTML();
@@ -2101,37 +2147,48 @@ function copyText(text,msg){
    session tokens, or the Shortcut ingest token. The ingest token
    plaintext is kept only in memory until dismissed; only its SHA-256
    hash is sent to ingest_tokens. No SDK — plain fetch against Supabase
-   Auth (email OTP), PostgREST, RPCs, and the health-ingest function. */
+   Auth, PostgREST, RPCs, and the health-ingest function. Primary sign-in
+   is a username-only anonymous account (POST /auth/v1/signup with
+   {data:{username}}): no email is ever sent, so the free email rate
+   limit can't block setup. Email link/code remains only as a collapsed
+   optional extra. The backend URL + publishable key default to the
+   shared Daily Grind project and stay editable in Advanced. */
 var CLOUD_KEY = "daily-mission-shareable-cloud-v1";
 var cloudState = {
-  url:"", anonKey:"", session:null, username:"", displayName:"",
+  url:DEFAULT_CLOUD_URL, anonKey:DEFAULT_CLOUD_KEY, session:null, username:"", displayName:"",
   lastSyncedAt:"", lastSource:"", groupId:"", baseline:null, ownerId:"",
   status:"", busy:"", otpSent:false, tokenPlain:"", syncing:false,
   syncQueued:false, suppressSchedule:false, lastSig:"", boardBusy:false,
-  groups:null, board:null, boardGroupId:"",
-  draft:{url:"",anonKey:"",email:"",otp:"",username:"",displayName:"",groupName:"",joinCode:""}
+  groups:null, board:null, boardGroupId:"", signOutArmed:false,
+  draft:{url:DEFAULT_CLOUD_URL,anonKey:DEFAULT_CLOUD_KEY,email:"",otp:"",username:"",displayName:"",groupName:"",joinCode:""}
 };
 (function loadCloud(){
   try{
     var raw=window.localStorage.getItem(CLOUD_KEY);
-    if(!raw)return;
-    var c=JSON.parse(raw);
-    if(!c||typeof c!=="object")return;
-    if(typeof c.url==="string")cloudState.url=c.url;
-    if(typeof c.anonKey==="string")cloudState.anonKey=c.anonKey;
-    if(c.session&&typeof c.session==="object"&&typeof c.session.access_token==="string"&&typeof c.session.userId==="string"){
-      cloudState.session={access_token:c.session.access_token,
-        refresh_token:typeof c.session.refresh_token==="string"?c.session.refresh_token:"",
-        userId:c.session.userId,email:typeof c.session.email==="string"?c.session.email:"",
-        expiresAt:Number(c.session.expiresAt)||0};
+    var c=raw?JSON.parse(raw):null;
+    if(c&&typeof c==="object"){
+      if(typeof c.url==="string"&&c.url.trim())cloudState.url=c.url;
+      if(typeof c.anonKey==="string"&&c.anonKey.trim())cloudState.anonKey=c.anonKey;
+      if(c.session&&typeof c.session==="object"&&typeof c.session.access_token==="string"&&typeof c.session.userId==="string"){
+        cloudState.session={access_token:c.session.access_token,
+          refresh_token:typeof c.session.refresh_token==="string"?c.session.refresh_token:"",
+          userId:c.session.userId,email:typeof c.session.email==="string"?c.session.email:"",
+          expiresAt:Number(c.session.expiresAt)||0};
+      }
+      if(typeof c.username==="string")cloudState.username=c.username;
+      if(typeof c.displayName==="string")cloudState.displayName=c.displayName;
+      if(typeof c.lastSyncedAt==="string")cloudState.lastSyncedAt=c.lastSyncedAt;
+      if(typeof c.lastSource==="string")cloudState.lastSource=c.lastSource;
+      if(typeof c.groupId==="string")cloudState.groupId=c.groupId;
+      if(typeof c.ownerId==="string")cloudState.ownerId=c.ownerId;
+      if(c.baseline&&typeof c.baseline==="object"&&typeof c.baseline.date==="string")cloudState.baseline=c.baseline;
+      /* No stored backend (never configured, or cleared): fall back to
+         the shared defaults so nobody has to paste a URL or key. A
+         stored custom URL/key — and any live session — is untouched. */
+      if(!cloudState.session&&!(typeof c.url==="string"&&c.url.trim())&&!(typeof c.anonKey==="string"&&c.anonKey.trim())){
+        cloudState.url=DEFAULT_CLOUD_URL;cloudState.anonKey=DEFAULT_CLOUD_KEY;
+      }
     }
-    if(typeof c.username==="string")cloudState.username=c.username;
-    if(typeof c.displayName==="string")cloudState.displayName=c.displayName;
-    if(typeof c.lastSyncedAt==="string")cloudState.lastSyncedAt=c.lastSyncedAt;
-    if(typeof c.lastSource==="string")cloudState.lastSource=c.lastSource;
-    if(typeof c.groupId==="string")cloudState.groupId=c.groupId;
-    if(typeof c.ownerId==="string")cloudState.ownerId=c.ownerId;
-    if(c.baseline&&typeof c.baseline==="object"&&typeof c.baseline.date==="string")cloudState.baseline=c.baseline;
   }catch(e){}
   cloudState.draft.url=cloudState.url;
   cloudState.draft.anonKey=cloudState.anonKey;
@@ -2186,14 +2243,17 @@ function cloudKeyRole(key){
 function cloudSaveConfigFromDraft(){
   var url=normalizeCloudUrl(cloudState.draft.url);
   var key=String(cloudState.draft.anonKey||"").trim();
-  if(!url&&!key){cloudState.url="";cloudState.anonKey="";cloudPersist();return "";}
+  if(!url&&!key){url=DEFAULT_CLOUD_URL;key=DEFAULT_CLOUD_KEY;} /* blank = shared defaults */
   if(!/^https?:\/\/[^\s/]+/.test(url))return "Project URL looks off — it should look like https://yourproject.supabase.co";
-  if(key.length<10)return "Paste the anon / publishable key too (Supabase → Settings → API).";
+  if(key.length<10)return "Paste the anon / publishable key too (Supabase → Settings → API), or clear both fields to restore the shared defaults.";
   if(cloudKeyRole(key)==="service_role")return "That is the service_role key — never put that in a browser. Use the anon / publishable key instead.";
   if(url!==cloudState.url||key!==cloudState.anonKey){
-    /* Pointing at a different project invalidates the old session/groups. */
+    /* Pointing at a different project invalidates the old session/groups.
+       A username typed but not yet created survives the switch. */
+    var hadAccount=!!(cloudState.session||cloudState.ownerId);
     cloudState.session=null;cloudState.groups=null;cloudState.board=null;cloudState.baseline=null;
-    cloudState.groupId="";cloudState.username="";cloudState.draft.username="";cloudState.ownerId="";
+    cloudState.groupId="";cloudState.ownerId="";
+    if(hadAccount){cloudState.username="";cloudState.draft.username="";}
   }
   cloudState.url=url;cloudState.anonKey=key;
   cloudState.draft.url=url;cloudState.draft.anonKey=key;
@@ -2204,7 +2264,7 @@ function cloudErrorMessage(status,data){
   var msg="";
   if(data&&typeof data==="object")msg=data.msg||data.message||data.error_description||data.error||data.hint||"";
   if(typeof msg!=="string")msg="";
-  if(status===401||status===403)return msg||"Sign-in expired or not allowed — request a fresh sign-in link.";
+  if(status===401||status===403)return msg||"Sign-in expired or not allowed — create/sign in to your account in Setup → Cloud sync.";
   if(status===404)return msg||"Not found — check the project URL and that the backend tables/functions are deployed.";
   if(status===409)return msg||"That value is already taken (username?) — try another.";
   if(status===429)return "Too many requests — wait a minute and try again.";
@@ -2260,7 +2320,7 @@ function cloudRefreshSession(){
     return true;
   }).catch(function(){
     cloudState.session=null;cloudPersist();
-    setCloudStatus("☁️ Cloud sign-in expired — request a fresh sign-in link in Setup. Local logging is unaffected.");
+    setCloudStatus("☁️ Cloud sign-in expired — sign in again in Setup → Cloud sync. Local logging is unaffected.");
     if(ui.tab==="setup"||ui.tab==="compete")render();
     return false;
   });
@@ -2475,19 +2535,24 @@ function sha256Hex(text){
 
 var CLOUD_PENDING_KEY="daily-grind-pending-magic-link";
 function cloudAdoptSession(accessToken,refreshToken,expiresAt,user){
-  if(!accessToken||!user||!user.id)throw new Error("Sign-in response was incomplete — request a fresh sign-in link.");
+  if(!accessToken||!user||!user.id)throw new Error("Sign-in response was incomplete — try creating your account again.");
   cloudState.session={access_token:accessToken,refresh_token:refreshToken||"",
     userId:user.id,email:user.email||cloudState.draft.email||"",
     expiresAt:expiresAt||(Date.now()+3600*1000)};
-  if(cloudState.ownerId&&cloudState.ownerId!==user.id){
+  var ownerChanged=!!(cloudState.ownerId&&cloudState.ownerId!==user.id);
+  if(ownerChanged){
     cloudState.username="";cloudState.displayName="";cloudState.groupId="";
     cloudState.baseline=null;cloudState.groups=null;cloudState.board=null;
     cloudState.draft.username="";cloudState.draft.displayName="";
   }
   cloudState.ownerId=user.id;
-  if(!cloudState.displayName)cloudState.displayName=(store.profile&&store.profile.name)||"";
+  var metaName=user.user_metadata&&typeof user.user_metadata.username==="string"?user.user_metadata.username:"";
+  if(/^[A-Za-z0-9_]{3,24}$/.test(metaName)&&(ownerChanged||!cloudState.username))cloudState.username=metaName;
+  if(!cloudState.displayName)cloudState.displayName=(store.profile&&store.profile.name)||cloudState.username||"";
+  cloudState.draft.username=cloudState.username;
   cloudState.draft.displayName=cloudState.displayName;
   cloudState.draft.email=cloudState.session.email;
+  cloudState.signOutArmed=false;
   cloudPersist();
 }
 function cloudCompleteMagicTokens(tokens){
@@ -2496,7 +2561,7 @@ function cloudCompleteMagicTokens(tokens){
   setCloudStatus("☁️ Sign-in link received — finishing sign-in…");
   return fetch(cloudState.url+"/auth/v1/user",{headers:{"apikey":cloudState.anonKey,"Authorization":"Bearer "+tokens.access_token}})
   .then(function(res){
-    if(!res.ok)throw new Error("That sign-in link expired or was already used — request a fresh one below.");
+    if(!res.ok)throw new Error("That sign-in link expired or was already used — create a username account below, or request a fresh email link in the optional email section.");
     return res.json();
   }).then(function(user){
     cloudAdoptSession(tokens.access_token,tokens.refresh_token,tokens.expiresAt,user);
@@ -2514,7 +2579,7 @@ function cloudCompleteMagicTokens(tokens){
     ui.tab="setup";
     setCloudStatus("☁️ "+(err&&err.message?err.message:"Sign-in link did not work — request a fresh one."));
     render();
-    showNotice("⚠️ That sign-in link expired or was already used — request a fresh one in Setup → Cloud sync.");
+    showNotice("⚠️ That sign-in link expired or was already used — create a username account in Setup → Cloud sync (no email needed).");
     return false;
   });
 }
@@ -2533,8 +2598,8 @@ function cloudHandleHashReturn(){
     try{window.history.replaceState(null,"",window.location.pathname+window.location.search);}catch(e){}
     if(errDesc){
       ui.tab="setup";
-      cloudState.status="☁️ That sign-in link expired or was already used — request a fresh one below.";
-      ui.magicNotice="⚠️ That sign-in link expired — request a fresh one in Setup → Cloud sync.";
+      cloudState.status="☁️ That sign-in link expired or was already used — create a username account below, or request a fresh email link in the optional email section.";
+      ui.magicNotice="⚠️ That sign-in link expired — create a username account in Setup → Cloud sync (no email needed).";
       return true;
     }
     var expiresAt=0;
@@ -2547,7 +2612,7 @@ function cloudHandleHashReturn(){
     }else{
       try{window.sessionStorage.setItem(CLOUD_PENDING_KEY,JSON.stringify(tokens));}catch(e){}
       ui.tab="setup";
-      cloudState.status="☁️ Sign-in link received — paste the Supabase Project URL + anon key above and tap Save connection to finish signing in.";
+      cloudState.status="☁️ Sign-in link received — check the backend connection under Advanced below and tap Save connection to finish signing in.";
       ui.magicNotice="☁️ Almost signed in — save the cloud connection in Setup to finish.";
     }
     return true;
@@ -2562,42 +2627,194 @@ function cloudCompletePendingMagic(){
   }catch(e){}
   return false;
 }
-function cloudSetupHTML(){
-  var d=cloudState.draft,connected=cloudConnected(),configured=cloudConfigured();
-  var busy=cloudState.busy;
-  var html='<section class="card" id="cloud-setup" style="border-color:var(--cyan);scroll-margin-top:1rem" aria-label="Cloud sync (optional)">'+
-    '<h2 class="fd" style="font-size:22px">☁️ CLOUD SYNC <span class="pill">OPTIONAL</span></h2>'+
-    '<p class="dim">Daily Grind is <b>local-first</b>: everything works with no account and no server. '+
-    'Connect your own Supabase project only if you want today\'s steps / body stats / quests mirrored to the cloud, '+
-    'a live Compete leaderboard with friends, and Apple Health auto-sync through a Shortcut. '+
-    'Logging never waits on the network — if sync fails, your logs stay safe on this phone.</p>';
-  if(connected){
-    html+='<p style="font-weight:900;color:var(--accent)">✅ Signed in as '+esc(cloudState.session.email||"your account")+
-      (cloudState.username?' · @'+esc(cloudState.username):"")+'</p>';
-  }else if(configured){
-    html+='<p style="font-weight:900">☁️ Project saved — sign in with an email link (or code) below to turn sync on.</p>';
-  }
-  html+='<p class="dim" id="cloud-status" role="status" style="font-weight:800">'+
-    esc(cloudState.status||(connected?("☁️ "+cloudLastSyncedLabel()):""))+'</p>';
-  html+='<div class="field"><label for="cloud-url">SUPABASE PROJECT URL</label>'+
+function cloudTokenOnceHTML(){
+  if(!cloudState.tokenPlain)return "";
+  return '<div id="cloud-token-once" style="margin-top:.75rem;border:2px dashed var(--gold);border-radius:12px;padding:.75rem">'+
+    '<p style="font-weight:900;margin:.2rem 0">⚠️ Copy this now — it will not be shown again.</p>'+
+    '<div class="field"><label for="cloud-token-value">YOUR SYNC TOKEN (treat it like a password)</label>'+
+    '<textarea class="code" id="cloud-token-value" rows="2" readonly>'+esc(cloudState.tokenPlain)+'</textarea></div>'+
+    '<div class="field" style="margin-top:.5rem"><label for="cloud-ingest-url">INGEST URL FOR THE SHORTCUT</label>'+
+    '<textarea class="code" id="cloud-ingest-url" rows="2" readonly>'+esc(cloudIngestUrl())+'</textarea></div>'+
+    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-copy-token">📋 Copy token</button>'+
+    '<button type="button" class="btn ghost" data-action="cloud-copy-ingest">📋 Copy ingest URL</button>'+
+    '<button type="button" class="btn ghost" data-action="cloud-dismiss-token">Done — hide it</button></div></div>';
+}
+function cloudShortcutInstructionsHTML(){
+  return '<ol class="steps-list">'+
+    '<li>Copy your sync token and the ingest URL (<code>'+esc(cloudIngestUrl()||DEFAULT_CLOUD_URL+"/functions/v1/health-ingest")+'</code>) — both are in the dashed box above after you generate a token.</li>'+
+    '<li>In <b>Shortcuts</b>, build <b>Daily Grind Sync</b>: Find Health Samples for <b>Steps</b> (Start Date is Today, Group by Day), plus latest <b>Weight</b>, <b>Body Fat Percentage</b> and <b>Lean Body Mass</b> — each wrapped in an If so a missing measurement is skipped, never sent as 0.</li>'+
+    '<li>Pack a Dictionary: <code>date</code> (yyyy-MM-dd), <code>steps</code>, <code>weight_lb</code>, <code>body_fat_pct</code>, <code>muscle_mass_lb</code> (pounds and percent).</li>'+
+    '<li><b>Get Contents of URL</b> → POST to the ingest URL, headers <code>x-dg-token</code>: your token and <code>Content-Type</code>: <code>application/json</code>, request body = the Dictionary.</li>'+
+    '<li>Run it once by hand and allow Health access. Then <b>Automation → Time of Day → 9:00 PM daily → Run Shortcut</b>, with <b>Run Immediately</b> / Ask Before Running OFF.</li></ol>'+
+    '<p class="dim" style="font-size:13px">Full step-by-step: the Daily Grind Sync Shortcut guide that came with the backend (SHORTCUT.md). The one-tap <b>Sync Steps</b> button in the Steps section stays as a fallback either way.</p>';
+}
+function cloudEmailOptionalHTML(){
+  var d=cloudState.draft,busy=cloudState.busy,connected=cloudConnected();
+  return '<details style="margin-top:1rem"><summary style="cursor:pointer;font-weight:900">✉️ Optional: email sign-in (later, if you want it)</summary>'+
+    '<p class="dim" style="font-size:13px;margin-top:.5rem">Not needed — the username account above is the way in. Email links/codes are rate-limited on the free email service, so a sign-in email can be delayed or never arrive; that\'s exactly why email isn\'t in the setup path.'+
+    (connected?' <b>Heads up:</b> using email sign-in while signed in with a username switches to that email account — your Shortcut token and groups stay with the username account.':"")+'</p>'+
+    '<div class="field"><label for="cloud-email">EMAIL</label>'+
+    '<input id="cloud-email" data-cloud-field="email" type="email" autocomplete="email" value="'+esc(d.email)+'" placeholder="you@example.com"></div>'+
+    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-send-code" '+(busy?"disabled":"")+'>'+
+    (busy==="otp"?"Sending…":"📧 Send sign-in link")+'</button></div>'+
+    '<div class="field" style="margin-top:.5rem"><label for="cloud-otp">6-DIGIT CODE (ONLY IF YOUR EMAIL HAS ONE)</label>'+
+    '<input id="cloud-otp" data-cloud-field="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="'+esc(d.otp)+'" placeholder="123456"></div>'+
+    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn dark" data-action="cloud-verify-code" '+(busy?"disabled":"")+'>'+
+    (busy==="verify"?"Checking…":"✅ Verify & sign in")+'</button></div>'+
+    '<p class="dim" style="font-size:13px">If an email does arrive, tap its link to land back here signed in, or type its 6-digit code above. Check spam, and give the rate limit a few minutes between tries.</p></details>';
+}
+function cloudAdvancedHTML(){
+  var d=cloudState.draft,busy=cloudState.busy;
+  return '<details style="margin-top:1rem"><summary style="cursor:pointer;font-weight:900">🔧 Advanced: backend connection</summary>'+
+    '<p class="dim" style="font-size:13px;margin-top:.5rem">Pre-filled with the shared Daily Grind backend — friends don\'t paste anything. The publishable key is client-safe (row-level security protects the data). Only change these if you run your own Supabase project; clear both and save to restore the shared defaults. Never paste a service_role key here.</p>'+
+    '<div class="field"><label for="cloud-url">SUPABASE PROJECT URL</label>'+
     '<input id="cloud-url" data-cloud-field="url" inputmode="url" autocomplete="off" value="'+esc(d.url)+'" placeholder="https://yourproject.supabase.co"></div>'+
     '<div class="field" style="margin-top:.5rem"><label for="cloud-anon-key">SUPABASE ANON / PUBLISHABLE KEY</label>'+
     '<input id="cloud-anon-key" data-cloud-field="anonKey" type="password" autocomplete="off" value="'+esc(d.anonKey)+'" placeholder="eyJ… or sb_publishable_…"></div>'+
-    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-save-config" '+(busy?"disabled":"")+'>💾 Save connection</button>'+
-    (connected?'<button type="button" class="btn dark" data-action="cloud-sync-now" '+(busy?"disabled":"")+'>☁️ Sync now</button>'+
-      '<button type="button" class="btn ghost" data-action="cloud-sign-out" '+(busy?"disabled":"")+'>Sign out</button>':"")+'</div>'+
-    '<p class="dim" style="font-size:13px">The URL + anon key and your sign-in session are stored only on this phone, in a separate slot from your logs — they are <b>left out of backup exports</b>. Never paste the service_role key here.</p>';
+    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-save-config" '+(busy?"disabled":"")+'>💾 Save connection</button></div>'+
+    '<p class="dim" style="font-size:13px">The URL + key and your sign-in session are stored only on this phone, in a separate slot from your logs — they are <b>left out of backup exports</b>.</p></details>';
+}
+function cloudGenerateToken(opts){
+  opts=opts||{};
+  if(!cloudConnected()){
+    setCloudStatus("☁️ Create your account first — the token belongs to it.");render();
+    return opts.throwOnError?Promise.reject(new Error("Not signed in.")):Promise.resolve(false);
+  }
+  if(!(window.crypto&&window.crypto.getRandomValues)){
+    setCloudStatus("☁️ This browser cannot generate a secure token.");render();
+    return opts.throwOnError?Promise.reject(new Error("This browser cannot generate a secure token.")):Promise.resolve(false);
+  }
+  var bytes=new Uint8Array(24);window.crypto.getRandomValues(bytes);
+  var plain="dg_"+Array.prototype.map.call(bytes,function(b){return b.toString(16).padStart(2,"0");}).join("");
+  cloudState.busy="token";setCloudStatus("☁️ Generating your sync token…");render();
+  return cloudEnsureProfile().then(function(){return sha256Hex(plain);}).then(function(hash){
+    return cloudFetch("/rest/v1/ingest_tokens",{method:"POST",
+      body:{user_id:cloudState.session.userId,token_hash:hash,label:"Daily Grind Sync Shortcut"},
+      prefer:"return=minimal"}).then(function(){
+      /* New token replaces the old: revoke every other active token. */
+      return cloudFetch("/rest/v1/ingest_tokens?user_id=eq."+encodeURIComponent(cloudState.session.userId)+
+        "&token_hash=neq."+hash+"&revoked_at=is.null",
+        {method:"PATCH",body:{revoked_at:new Date().toISOString()},prefer:"return=minimal"})
+        .catch(function(){return null;});
+    });
+  }).then(function(){
+    cloudState.busy="";cloudState.tokenPlain=plain;
+    setCloudStatus("☁️ Token created — copy it now, it will not be shown again. Any previous token is revoked.");
+    render();
+    var tokEl=document.getElementById("cloud-token-once");
+    if(tokEl)tokEl.scrollIntoView({behavior:"smooth",block:"center"});
+    return true;
+  }).catch(function(err){
+    cloudState.busy="";cloudState.tokenPlain="";
+    if(opts.throwOnError)throw err;
+    setCloudStatus("☁️ "+(err&&err.message?err.message:"Token generation failed."));
+    render();
+    return false;
+  });
+}
+function cloudRevokeToken(){
+  if(!cloudConnected()){setCloudStatus("☁️ Create your account first.");render();return Promise.resolve(false);}
+  cloudState.busy="revoke";setCloudStatus("☁️ Revoking your sync token…");render();
+  return cloudFetch("/rest/v1/ingest_tokens?user_id=eq."+encodeURIComponent(cloudState.session.userId)+
+    "&revoked_at=is.null",
+    {method:"PATCH",body:{revoked_at:new Date().toISOString()},prefer:"return=minimal"})
+  .then(function(){
+    cloudState.busy="";cloudState.tokenPlain="";
+    setCloudStatus("☁️ Sync token revoked — the Shortcut can no longer send health data. Generate a new token anytime to turn it back on.");
+    render();return true;
+  }).catch(function(err){
+    cloudState.busy="";setCloudStatus("☁️ "+(err&&err.message?err.message:"Could not revoke the token."));
+    render();return false;
+  });
+}
+function cloudCreateUsernameAccount(){
+  /* Primary sign-in: username-only anonymous account. No email is sent,
+     so setup can't be blocked by email rate limits. The session is saved
+     in the exact same shape as the email flow, then the profile row
+     (username/display name) is upserted and a Shortcut token generated. */
+  if(cloudState.busy)return Promise.resolve(false);
+  if(cloudConnected()){
+    setCloudStatus("☁️ Already signed in as @"+(cloudState.username||"your account")+" on this device.");
+    render();return Promise.resolve(false);
+  }
+  var username=String(cloudState.draft.username||"").trim();
+  if(!/^[A-Za-z0-9_]{3,24}$/.test(username)){
+    setCloudStatus("☁️ Pick a username first — 3–24 characters: letters, numbers, underscores.");
+    render();return Promise.resolve(false);
+  }
+  var cfgErr=cloudSaveConfigFromDraft();
+  if(cfgErr){setCloudStatus("☁️ "+cfgErr);render();return Promise.resolve(false);}
+  var desiredDisplay=String(cloudState.draft.displayName||"").trim().slice(0,60);
+  var stage="signup";
+  cloudState.busy="create";setCloudStatus("☁️ Creating your account @"+username+"…");render();
+  return cloudFetch("/auth/v1/signup",{method:"POST",auth:false,body:{data:{username:username}}})
+  .then(function(data){
+    var sess=data&&(data.access_token?data:data.session);
+    var user=(sess&&sess.user)||(data&&data.user);
+    if(!sess||!sess.access_token||!user||!user.id)
+      throw new Error("Account response was incomplete — anonymous sign-ins may not be enabled on the backend yet. Try again in a bit; manual entry still works.");
+    cloudAdoptSession(sess.access_token,sess.refresh_token||"",
+      Date.now()+((Number(sess.expires_in)||3600)*1000),user);
+    cloudState.username=username;
+    cloudState.displayName=desiredDisplay||(store.profile&&store.profile.name)||username;
+    cloudState.draft.username=username;
+    cloudState.draft.displayName=cloudState.displayName;
+    cloudPersist();
+    stage="profile";
+    return cloudEnsureProfile();
+  }).then(function(){
+    stage="token";
+    cloudState.busy="";
+    return cloudGenerateToken({throwOnError:true});
+  }).then(function(){
+    setCloudStatus("☁️ Account created — welcome, @"+username+". Copy your sync token below into the Shortcut; it won't be shown again.");
+    render();
+    var tokEl=document.getElementById("cloud-token-once");
+    if(tokEl)tokEl.scrollIntoView({behavior:"smooth",block:"center"});
+    return true;
+  }).catch(function(err){
+    cloudState.busy="";
+    var msg=err&&err.message?err.message:"Could not create your account.";
+    if(stage==="profile"&&cloudConnected())
+      msg="Account created on this device, but saving @"+username+" failed ("+msg+") That username may be taken — pick another under “Change username / display name” (or Setup → Cloud profile) and save; no new account needed.";
+    else if(stage==="token"&&cloudConnected())
+      msg="Account created as @"+username+", but the sync token failed ("+msg+") Tap “Generate sync token” to retry.";
+    else if(stage==="signup"&&/anonymous|disabled|not allowed|422/i.test(msg))
+      msg="Anonymous sign-ins aren't enabled on the backend yet ("+msg+") Try again later, or skip and enter stats manually — everything else works.";
+    setCloudStatus("☁️ "+msg);
+    render();
+    return false;
+  });
+}
+function cloudSetupHTML(){
+  var d=cloudState.draft,connected=cloudConnected();
+  var busy=cloudState.busy;
+  var html='<section class="card" id="cloud-setup" style="border-color:var(--cyan);scroll-margin-top:1rem" aria-label="Cloud sync (optional)">'+
+    '<h2 class="fd" style="font-size:22px">☁️ CLOUD SYNC <span class="pill">OPTIONAL</span></h2>'+
+    '<p class="dim">Daily Grind is <b>local-first</b>: everything works with no account. '+
+    'Create a <b>username account</b> (no email, no password) if you want Apple Health auto-sync through a Shortcut, '+
+    'today\'s steps / body stats / quests mirrored to the cloud, and a live Compete leaderboard with friends. '+
+    'Logging never waits on the network — if sync fails, your logs stay safe on this phone.</p>';
+  if(connected){
+    html+='<p style="font-weight:900;color:var(--accent)">✅ Signed in as '+
+      esc(cloudState.username?"@"+cloudState.username:(cloudState.session.email||"your account"))+
+      (cloudState.username&&cloudState.session.email?' · '+esc(cloudState.session.email):"")+'</p>'+
+      (cloudState.session.email?"":'<p class="dim" style="font-size:14px">⚠️ <b>Recovery note:</b> this username account lives on this device/browser — there is no email or password to recover it with, so clearing site data (or signing out) loses it. Keep this browser\'s data intact.</p>')+
+      '<div class="row" style="margin-top:.5rem"><button type="button" class="btn dark" data-action="cloud-sync-now" '+(busy?"disabled":"")+'>☁️ Sync now</button>'+
+      '<button type="button" class="btn ghost" data-action="cloud-sign-out" '+(busy?"disabled":"")+'>'+
+      (cloudState.signOutArmed?"⚠️ Tap again — signing out loses this device-only account":"Sign out")+'</button></div>';
+  }
+  html+='<p class="dim" id="cloud-status" role="status" style="font-weight:800">'+
+    esc(cloudState.status||(connected?("☁️ "+cloudLastSyncedLabel()):""))+'</p>';
   if(!connected){
-    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">✉️ SIGN IN WITH AN EMAIL LINK OR CODE</h3>'+
-      '<div class="field"><label for="cloud-email">EMAIL</label>'+
-      '<input id="cloud-email" data-cloud-field="email" type="email" autocomplete="email" value="'+esc(d.email)+'" placeholder="you@example.com"></div>'+
-      '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-send-code" '+(busy?"disabled":"")+'>'+
-      (busy==="otp"?"Sending…":"📧 Send sign-in link")+'</button></div>'+
-      '<div class="field" style="margin-top:.5rem"><label for="cloud-otp">6-DIGIT CODE (ONLY IF YOUR EMAIL HAS ONE)</label>'+
-      '<input id="cloud-otp" data-cloud-field="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="'+esc(d.otp)+'" placeholder="123456"></div>'+
-      '<div class="row" style="margin-top:.5rem"><button type="button" class="btn dark" data-action="cloud-verify-code" '+(busy?"disabled":"")+'>'+
-      (busy==="verify"?"Checking…":"✅ Verify & sign in")+'</button></div>'+
-      '<p class="dim" style="font-size:13px">No password — we will email you a sign-in link (or code). Tap the link and it brings you right back here signed in; if your email shows a 6-digit code instead, type it above. First sign-in creates your account.</p>';
+    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">👤 CREATE YOUR ACCOUNT</h3>'+
+      '<div class="grid2"><div class="field"><label for="cloud-username">CHOOSE A USERNAME (3–24 letters, numbers, _)</label>'+
+      '<input id="cloud-username" data-cloud-field="username" autocomplete="off" value="'+esc(d.username)+'" placeholder="e.g. mickey_grinds"></div>'+
+      '<div class="field"><label for="cloud-display-name">DISPLAY NAME (optional)</label>'+
+      '<input id="cloud-display-name" data-cloud-field="displayName" value="'+esc(d.displayName)+'" placeholder="e.g. Mickey"></div></div>'+
+      '<div class="row" style="margin-top:.75rem"><button type="button" class="bigbtn" style="background:var(--accent);color:var(--on-accent);flex:1" data-action="cloud-create-account" '+(busy?"disabled":"")+'>'+
+      (busy==="create"||busy==="token"?"Creating your account…":"👤 Create my account")+'</button></div>'+
+      '<p class="dim" style="font-size:14px">No email, no password, nothing to wait for — we\'ll also generate your Shortcut sync token right away. ⚠️ <b>Honest recovery note:</b> the account lives on this device/browser, so clearing site data loses it. An optional email sign-in is tucked below if you ever want one.</p>';
   }else{
     html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">👤 CLOUD PROFILE</h3>'+
       '<div class="grid2"><div class="field"><label for="cloud-username">USERNAME (3–24 letters, numbers, _)</label>'+
@@ -2607,35 +2824,23 @@ function cloudSetupHTML(){
       '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-save-profile" '+(busy?"disabled":"")+'>💾 Save cloud profile</button></div>'+
       '<p class="dim" style="font-size:13px">This is what friends see on the live leaderboard, with your character tier and level. Sync runs on app open, shortly after today\'s stats change, and whenever you tap Sync now. Steps merge by taking the higher number; weight / body fat / muscle from the Shortcut win unless you just logged them here.</p>';
     html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">🍎 PERSONAL SHORTCUT SYNC TOKEN</h3>'+
-      '<p class="dim" style="font-size:14px">Generate a token, paste it into the <b>Daily Grind Sync</b> Shortcut (guide below), and Apple Health steps + weight / body fat / lean mass land here automatically — set the automation for <b>9:00 PM</b> daily. The token is shown <b>once</b>; only its SHA-256 hash is stored in the cloud. Generating a new token revokes the old one.</p>'+
+      '<p class="dim" style="font-size:14px">Generate a token, paste it into the <b>Daily Grind Sync</b> Shortcut (guide below), and Apple Health steps + weight / body fat / lean mass land here automatically — set the automation for <b>9:00 PM</b> daily. The token is shown <b>once</b>; only its SHA-256 hash is stored in the cloud. Generating a new token revokes the old one; revoke anytime to cut the Shortcut off.</p>'+
       '<div class="row"><button type="button" class="btn dark" data-action="cloud-gen-token" '+(busy?"disabled":"")+'>'+
-      (busy==="token"?"Generating…":"🔑 Generate sync token")+'</button></div>';
-    if(cloudState.tokenPlain){
-      html+='<div id="cloud-token-once" style="margin-top:.75rem;border:2px dashed var(--gold);border-radius:12px;padding:.75rem">'+
-        '<p style="font-weight:900;margin:.2rem 0">⚠️ Copy this now — it will not be shown again.</p>'+
-        '<div class="field"><label for="cloud-token-value">YOUR SYNC TOKEN (treat it like a password)</label>'+
-        '<textarea class="code" id="cloud-token-value" rows="2" readonly>'+esc(cloudState.tokenPlain)+'</textarea></div>'+
-        '<div class="field" style="margin-top:.5rem"><label for="cloud-ingest-url">INGEST URL FOR THE SHORTCUT</label>'+
-        '<textarea class="code" id="cloud-ingest-url" rows="2" readonly>'+esc(cloudIngestUrl())+'</textarea></div>'+
-        '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-copy-token">📋 Copy token</button>'+
-        '<button type="button" class="btn ghost" data-action="cloud-copy-ingest">📋 Copy ingest URL</button>'+
-        '<button type="button" class="btn ghost" data-action="cloud-dismiss-token">Done — hide it</button></div></div>';
-    }
+      (busy==="token"?"Generating…":"🔑 Generate sync token")+'</button>'+
+      '<button type="button" class="btn ghost" data-action="cloud-revoke-token" '+(busy?"disabled":"")+'>'+
+      (busy==="revoke"?"Revoking…":"🛑 Revoke sync token")+'</button></div>';
+    html+=cloudTokenOnceHTML();
     html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">📲 SHORTCUT SETUP (SUMMARY)</h3>'+
-      '<ol class="steps-list">'+
-      '<li>Generate the token above and copy it plus the ingest URL (<code>'+esc(cloudIngestUrl()||"https://yourproject.supabase.co/functions/v1/health-ingest")+'</code>).</li>'+
-      '<li>In <b>Shortcuts</b>, build <b>Daily Grind Sync</b>: Find Health Samples for <b>Steps</b> (Start Date is Today, Group by Day), plus latest <b>Weight</b>, <b>Body Fat Percentage</b> and <b>Lean Body Mass</b> — each wrapped in an If so a missing measurement is skipped, never sent as 0.</li>'+
-      '<li>Pack a Dictionary: <code>date</code> (yyyy-MM-dd), <code>steps</code>, <code>weight_lb</code>, <code>body_fat_pct</code>, <code>muscle_mass_lb</code> (pounds and percent).</li>'+
-      '<li><b>Get Contents of URL</b> → POST to the ingest URL, headers <code>x-dg-token</code>: your token and <code>Content-Type</code>: <code>application/json</code>, request body = the Dictionary.</li>'+
-      '<li>Run it once by hand and allow Health access. Then <b>Automation → Time of Day → 9:00 PM daily → Run Shortcut</b>, with <b>Run Immediately</b> / Ask Before Running OFF.</li></ol>'+
-      '<p class="dim" style="font-size:13px">Full step-by-step: the Daily Grind Sync Shortcut guide that came with the backend (SHORTCUT.md). The one-tap <b>Sync Steps</b> button in the Steps section stays as a fallback either way.</p>';
+      cloudShortcutInstructionsHTML();
   }
+  html+=cloudEmailOptionalHTML();
+  html+=cloudAdvancedHTML();
   return html+"</section>";
 }
 function cloudCompeteHTML(){
   if(!cloudConnected()){
     return '<section class="card" aria-label="Live cloud leaderboard"><h3 class="fd" style="font-size:20px">☁️ LIVE LEADERBOARD <span class="pill">OPTIONAL</span></h3>'+
-      '<p class="dim" style="font-size:14px">Connect cloud sync in Setup and this tab goes live: create or join a group by code and everyone\'s today x/5, steps, streak and armor update without swapping share codes. No cloud? The share-code game below works exactly as before.</p>'+
+      '<p class="dim" style="font-size:14px">Create a username account in Setup → Cloud sync (no email) and this tab goes live: create or join a group by code and everyone\'s today x/5, steps, streak and armor update without swapping share codes. No cloud? The share-code game below works exactly as before.</p>'+
       '<div class="row"><button type="button" class="btn primary" data-action="cloud-open-setup">☁️ Set up cloud sync</button></div></section>';
   }
   var d=cloudState.draft,groups=cloudState.groups||[];
@@ -2651,7 +2856,7 @@ function cloudCompeteHTML(){
         esc(g.name)+(g.code?' · <code>'+esc(g.code)+"</code>":"")+"</button>";
     }).join("")+"</div>";
     if(current&&current.code)
-      html+='<p class="dim" style="font-size:13px">Friends join with code <code>'+esc(current.code)+'</code> after signing in to cloud sync. <button type="button" class="btn ghost" data-action="cloud-copy-group-code" data-code="'+esc(current.code)+'">📋 Copy code</button></p>';
+      html+='<p class="dim" style="font-size:13px">Friends join with code <code>'+esc(current.code)+'</code> after creating their username account in Setup → Cloud sync. <button type="button" class="btn ghost" data-action="cloud-copy-group-code" data-code="'+esc(current.code)+'">📋 Copy code</button></p>';
   }
   html+='<div class="grid2"><div class="field"><label for="cloud-group-name">CREATE A LIVE GROUP</label>'+
     '<input id="cloud-group-name" data-cloud-field="groupName" value="'+esc(d.groupName)+'" placeholder="e.g. Big Boyz"></div>'+
@@ -2762,8 +2967,17 @@ document.addEventListener("click",function(ev){
     if(weight!==null)todayD.bodyWeightLb=weight;
     if(bodyFat!==null)todayD.bodyFatPct=bodyFat;
     if(muscle!==null)todayD.muscleMassLb=muscle;
-    if(pre==="onboard")store.settings.wizardStep=2;
+    if(pre==="onboard"){store.settings.onboarded=true;store.settings.wizardStep=1;ui.tab="mission";}
+    if(name&&cloudConnected()&&(!cloudState.displayName||cloudState.displayName===cloudState.username)){
+      cloudState.displayName=name;cloudState.draft.displayName=name;cloudPersist();
+      cloudEnsureProfile().catch(function(){});
+    }
     save();render();window.scrollTo(0,0);
+    if(pre==="onboard"){
+      /* Finish -> Mission, no welcome banner. */
+      var noticeEl2=document.getElementById("notice");if(noticeEl2)noticeEl2.innerHTML="";
+      return;
+    }
     var g=goals();
     showNotice("👑 Profile saved"+(name?", "+name:"")+" — goals: "+g.protein+"g protein · "+g.water+" oz water · "+g.steps.toLocaleString()+" steps"+(g.calories?" · ~"+g.calories.toLocaleString()+" cal":"")+" a day.",true);
   }
@@ -3028,7 +3242,7 @@ document.addEventListener("click",function(ev){
     var cfgErr=cloudSaveConfigFromDraft();
     if(cfgErr){setCloudStatus("☁️ "+cfgErr);render();return;}
     if(cloudConfigured()&&cloudCompletePendingMagic()){render();return;}
-    setCloudStatus(cloudConfigured()?"☁️ Connection saved on this phone — now sign in with an email link (or code).":"☁️ Cloud connection cleared. The app keeps working locally.");
+    setCloudStatus(cloudConnected()?"☁️ Connection saved on this phone.":"☁️ Connection saved — now create your username account above (no email needed).");
     render();
   }
   else if(action==="cloud-send-code"){
@@ -3079,11 +3293,20 @@ document.addEventListener("click",function(ev){
     });
   }
   else if(action==="cloud-sign-out"){
+    var deviceOnly=!!(cloudState.session&&!cloudState.session.email);
+    if(deviceOnly&&!cloudState.signOutArmed){
+      cloudState.signOutArmed=true;
+      setCloudStatus("☁️ ⚠️ This username account lives only on this device — signing out loses it for good (no email/password recovery), and its Shortcut token and groups go with it. Tap Sign out again only if you're sure.");
+      render();return;
+    }
+    cloudState.signOutArmed=false;
     var finishSignOut=function(){
       cloudState.session=null;cloudState.groups=null;cloudState.board=null;
       cloudState.tokenPlain="";cloudState.baseline=null;cloudState.busy="";
       cloudPersist();
-      setCloudStatus("☁️ Signed out. Your logs stay on this phone; cloud sync is off until you sign in again.");
+      setCloudStatus(deviceOnly?
+        "☁️ Signed out — that device-only account is gone. Your logs stay on this phone; create a fresh username account anytime to turn sync back on.":
+        "☁️ Signed out. Your logs stay on this phone; cloud sync is off until you sign in again.");
       render();
     };
     if(cloudConnected()){
@@ -3108,34 +3331,9 @@ document.addEventListener("click",function(ev){
     if(!cloudConnected()){setCloudStatus("☁️ Sign in first — sync needs your account.");render();return;}
     cloudSync("manual").then(function(){if(cloudState.groupId)cloudLoadBoard();});
   }
-  else if(action==="cloud-gen-token"){
-    if(!cloudConnected()){setCloudStatus("☁️ Sign in first.");render();return;}
-    if(!(window.crypto&&window.crypto.getRandomValues)){
-      setCloudStatus("☁️ This browser cannot generate a secure token.");render();return;}
-    var bytes=new Uint8Array(24);window.crypto.getRandomValues(bytes);
-    var plain="dg_"+Array.prototype.map.call(bytes,function(b){return b.toString(16).padStart(2,"0");}).join("");
-    cloudState.busy="token";setCloudStatus("☁️ Generating your sync token…");render();
-    cloudEnsureProfile().then(function(){return sha256Hex(plain);}).then(function(hash){
-      return cloudFetch("/rest/v1/ingest_tokens",{method:"POST",
-        body:{user_id:cloudState.session.userId,token_hash:hash,label:"Daily Grind Sync Shortcut"},
-        prefer:"return=minimal"}).then(function(){
-        /* New token replaces the old: revoke every other active token. */
-        return cloudFetch("/rest/v1/ingest_tokens?user_id=eq."+encodeURIComponent(cloudState.session.userId)+
-          "&token_hash=neq."+hash+"&revoked_at=is.null",
-          {method:"PATCH",body:{revoked_at:new Date().toISOString()},prefer:"return=minimal"})
-          .catch(function(){return null;});
-      });
-    }).then(function(){
-      cloudState.busy="";cloudState.tokenPlain=plain;
-      setCloudStatus("☁️ Token created — copy it now, it will not be shown again. Any previous token is revoked.");
-      render();
-      var tokEl=document.getElementById("cloud-token-once");
-      if(tokEl)tokEl.scrollIntoView({behavior:"smooth",block:"center"});
-    }).catch(function(err){
-      cloudState.busy="";cloudState.tokenPlain="";
-      setCloudStatus("☁️ "+err.message);render();
-    });
-  }
+  else if(action==="cloud-create-account"){cloudCreateUsernameAccount();}
+  else if(action==="cloud-gen-token"){cloudGenerateToken();}
+  else if(action==="cloud-revoke-token"){cloudRevokeToken();}
   else if(action==="cloud-copy-token"){if(cloudState.tokenPlain)copyText(cloudState.tokenPlain,"📋 Sync token copied — paste it into the Shortcut header, then hide it here.");}
   else if(action==="cloud-copy-ingest"){copyText(cloudIngestUrl(),"📋 Ingest URL copied.");}
   else if(action==="cloud-dismiss-token"){cloudState.tokenPlain="";setCloudStatus("☁️ Token hidden. Lost it? Generate a new one (the old one stops working).");render();}
@@ -3178,7 +3376,7 @@ document.addEventListener("click",function(ev){
   else if(action==="cloud-copy-group-code"){copyText(el.getAttribute("data-code")||"","📋 Group code copied — send it to the crew.");}
   else if(action==="reset-data"){
     if(!ui.resetArmed){ui.resetArmed=true;render();showNotice("⚠️ That erases every log on this phone. Tap again only if you're sure.");}
-    else{store=blankStore();ui.resetArmed=false;try{window.localStorage.removeItem(CLOUD_KEY);}catch(e){}cloudState.url="";cloudState.anonKey="";cloudState.session=null;cloudState.username="";cloudState.displayName="";cloudState.lastSyncedAt="";cloudState.lastSource="";cloudState.groupId="";cloudState.baseline=null;cloudState.ownerId="";cloudState.groups=null;cloudState.board=null;cloudState.tokenPlain="";cloudState.status="";cloudState.draft={url:"",anonKey:"",email:"",otp:"",username:"",displayName:"",groupName:"",joinCode:""};save();render();showNotice("Erased — logs and cloud sign-in. Fresh mission, day one. 🌱",true);}
+    else{store=blankStore();ui.resetArmed=false;try{window.localStorage.removeItem(CLOUD_KEY);}catch(e){}cloudState.url=DEFAULT_CLOUD_URL;cloudState.anonKey=DEFAULT_CLOUD_KEY;cloudState.session=null;cloudState.signOutArmed=false;cloudState.username="";cloudState.displayName="";cloudState.lastSyncedAt="";cloudState.lastSource="";cloudState.groupId="";cloudState.baseline=null;cloudState.ownerId="";cloudState.groups=null;cloudState.board=null;cloudState.tokenPlain="";cloudState.status="";cloudState.draft={url:DEFAULT_CLOUD_URL,anonKey:DEFAULT_CLOUD_KEY,email:"",otp:"",username:"",displayName:"",groupName:"",joinCode:""};save();render();showNotice("Erased — logs and cloud sign-in. Fresh mission, day one. 🌱",true);}
   }
 });
 document.addEventListener("input",function(ev){
