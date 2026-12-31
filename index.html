@@ -194,7 +194,10 @@ textarea.code{width:100%;border-radius:12px;border:1px solid var(--border);backg
    text/photo + location, and a gym coach) runs bring-your-own-key: each
    person pastes their own OpenAI/Anthropic/Gemini API key in Setup, it is
    stored only in their browser, and requests go straight from their phone
-   to that provider. No key -> manual food entry and rule-based coach. */
+   to that provider. No key -> manual food entry and rule-based coach. Optional cloud sync
+   (Setup tab) mirrors today's summary to the person's own Supabase
+   project and powers a live Compete leaderboard; the app is fully
+   local-first and works with no backend at all. */
 var CUE = "3-sec eccentric · pause in the stretch · squeeze";
 var MISSIONS = {
   upper:{title:"UPPER PUMP + MOBILITY",subtitle:"Home reset day — light bonus frequency, never sore for Tuesday",where:"Apartment gym · 30–40 min · RPE 6–7",emoji:"🏠",color:"#2dd4ff",exercises:[
@@ -433,6 +436,7 @@ function isBlankDay(d){
     !d.journal.cobraDone&&!d.journal.rollerDone&&!d.journal.mobilityDone;
 }
 function save(){
+  scheduleCloudPush();
   if(!storageOK) return;
   Object.keys(store.days).forEach(function(ds){if(isBlankDay(store.days[ds]))delete store.days[ds];});
   try{ window.localStorage.setItem(STORE_KEY, JSON.stringify(store)); return; }
@@ -802,7 +806,7 @@ function wizardHTML(){
       '<li><b>Big Boy 5:</b> five daily quests — Steps, Protein, Train or Walk, Water, Wind-Down. Every quest is <b>earned</b> by actually doing it; nothing hand-ticks.</li>'+
       '<li><b>XP, no randomness:</b> each quest = <b>20 XP</b> (100/day), Perfect Day 5/5 = +50, completed exercise +10, full workout +30, new PR +25. Your headline score is <b>x/5 quests today</b>.</li>'+
       '<li><b>Your guy:</b> starts a Pocket Nerd and gains size and armor — Iron Squire, Grind Knight, Armored Titan, Final Boss — as quests, streak and level climb. Consistency you can see.</li>'+
-      '<li><b>Compete:</b> swap share codes with friends, compare today\'s x/5 and armor on the leaderboard, and drop the end-of-day report in the group chat.</li>'+
+      '<li><b>Compete:</b> swap share codes with friends — or go live with optional cloud sync — compare today\'s x/5 and armor on the leaderboard, and drop the end-of-day report in the group chat.</li>'+
       '<li><b>Weekly recap + boss battle</b> in the Week tab; trophies and PR history in Trophies.</li></ul>'+
       nav(true,"Got it — next","wiz-next")+'</section></div>';
   }
@@ -813,6 +817,7 @@ function wizardHTML(){
     '<li>Create a free API key there and add a few dollars of credit — a ChatGPT Plus / Claude Pro subscription does <b>not</b> include one. Each estimate costs a fraction of a cent.</li>'+
     '<li>Paste the key below and tap <b>Save</b>. It is stored only on this phone, sent only to that provider when you tap an AI button, and left out of backups.</li></ol>'+
     aiSetupHTML()+
+    '<p class="dim">☁️ <b>Optional cloud sync</b> also lives in Setup: connect your own Supabase project for a live friends leaderboard and automatic Apple Health sync via Shortcut. Totally optional, never required — the app is local-first and everything works without it.</p>'+
     nav(true,"🚀 Finish — start grinding","wiz-finish")+
     '<div class="row" style="margin-top:.5rem"><button type="button" class="btn ghost" data-action="wiz-finish">Skip for now — add it later in Setup</button></div></section></div>';
 }
@@ -1315,9 +1320,10 @@ function setupHTML(){
   html+=xpRulesHTML();
   html+='<section class="card" style="border-color:var(--cyan)"><h2 class="fd" style="font-size:22px">⚙️ SETUP & SHARING</h2>'+
     '<p class="dim">This is the Daily Grind: one web page anyone can open, add to their home screen, and use with <b>their own data saved on their own phone</b>. '+
-    'No accounts, no server — and when the app updates, you get the new version on your next open while your logs stay put.</p>'+
+    'No account required and no server needed — optional cloud sync (below) is there if you want a live leaderboard. When the app updates, you get the new version on your next open while your logs stay put.</p>'+
     '<p class="dim">Steps sync with one tap through an Apple Shortcut (below), and the optional AI features (food macro estimates, gym coach) run on each person\'s own API key. Everything else — Big Boy 5, per-set targets, Week boss, Trophies — just works.</p></section>';
   html+=aiSetupHTML();
+  html+=cloudSetupHTML();
   html+='<details class="card"><summary>🔧 Owner / publishing — only the person who hosts this page</summary><div class="stack">'+
     '<section class="card"><h2 class="fd" style="font-size:20px">1️⃣ CREATE YOUR FREE GITHUB ACCOUNT</h2>'+
     '<p class="dim">Only the owner does this once. It needs your email, a password you choose, and a verification code — that part has to be you, nobody can create it for you. About 3 minutes:</p>'+
@@ -1726,7 +1732,7 @@ function avatarCardHTML(dark){
     '<div style="min-width:0"><p class="font-display" style="margin:0;font-size:19px">'+esc(tier.name.toUpperCase())+"</p>"+
     '<p style="margin:.15rem 0;font-size:14px;font-weight:700;'+(dark?"color:rgba(255,255,255,.85)":"color:var(--dim)")+'">'+esc(tier.desc)+"</p>"+
     '<p style="margin:.15rem 0;font-size:13px;font-weight:900">'+big5Count(localDateStr())+'/5 quests today · 🔥 '+streak+"-day streak · Level "+t.level+"</p>"+
-    (tier.next?'<p style="margin:.15rem 0;font-size:13px;font-weight:700;'+(dark?"color:rgba(255,255,255,.75)":"color:var(--dim)")+'">Next: <b>'+esc(tier.next.name)+"</b> in "+tier.toNext+" consistency pts (quests + streak + levels)</p>"
+    (tier.next?'<p style="margin:.15rem 0;font-size:13px;font-weight:700;'+(dark?"color:rgba(255,255,255,.75)":"color:var(--dim)")+'">Next:&nbsp;<b>'+esc(tier.next.name)+"</b>&nbsp;in&nbsp;"+tier.toNext+"&nbsp;consistency pts (quests + streak + levels)</p>"
               :'<p style="margin:.15rem 0;font-size:13px;font-weight:900">Max tier. Defend the crown. 👑</p>')+
     "</div></div>";
 }
@@ -1977,13 +1983,14 @@ function competeHTML(){
     '<h1 style="font-size:32px">'+esc((c.groupName||"YOUR CREW").toUpperCase())+"</h1>"+
     '<p class="sub">Compare today\'s Big Boy 5, streaks and characters with your group. Biggest armor = most consistent.</p>'+
     '<div style="position:relative;margin-top:.75rem">'+avatarCardHTML(true)+"</div></section>";
-  html+='<section class="card" aria-label="Group"><h3 class="fd" style="font-size:20px">👥 YOUR GROUP</h3>'+
+  html+=cloudCompeteHTML();
+  html+='<section class="card" aria-label="Group"><h3 class="fd" style="font-size:20px;margin:0 0 .65rem">👥 YOUR GROUP</h3>'+
     (c.groupName?'<p style="font-weight:900;margin:.3rem 0">'+esc(c.groupName)+(c.groupCode?' · code <code>'+esc(c.groupCode)+"</code>":"")+"</p>":"")+
-    '<div class="grid2"><div class="field"><label for="group-name">GROUP NAME</label><input id="group-name" value="'+esc(c.groupName)+'" placeholder="e.g. Big Boyz"></div>'+
+    '<div class="grid2" style="margin-top:.35rem"><div class="field"><label for="group-name">GROUP NAME</label><input id="group-name" value="'+esc(c.groupName)+'" placeholder="e.g. Big Boyz"></div>'+
     '<div class="field"><label for="group-code">GROUP CODE</label><input id="group-code" value="'+esc(c.groupCode)+'" placeholder="e.g. GRIND7"></div></div>'+
     '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="save-group">Save group</button>'+
     '<button type="button" class="btn ghost" data-action="gen-group-code">🎲 Generate code</button></div>'+
-    '<p class="dim" style="font-size:13px">Honest limit: there\'s no server yet, so stats don\'t sync live. Share codes (below) are how today\'s stats travel between phones for now — paste one in the group chat each day. The data model is ready for a live backend later.</p></section>';
+    '<p class="dim" style="font-size:13px">'+(cloudConnected()?"You are connected to cloud sync, so the live leaderboard above updates on its own. Share codes below remain as a fallback for anyone not connected.":"Honest limit: without the optional cloud sync (Setup tab) there is no server, so stats do not sync live. Share codes (below) are how today\'s stats travel between phones — paste one in the group chat each day.")+'</p></section>';
   html+='<section class="card" aria-label="Share code"><h3 class="fd" style="font-size:20px">📤 MY SHARE CODE</h3>'+
     '<p class="dim" style="font-size:14px">Encodes your name, today\'s '+big5Count(today)+'/5 quests, streak, level, character tier and weekly quests. Send it to the group chat.</p>'+
     '<textarea class="code" id="my-share-code" rows="3" readonly aria-label="My share code">'+esc(encodeShare(myShareData()))+"</textarea>"+
@@ -2093,6 +2100,515 @@ function copyText(text,msg){
   }else fallback();
 }
 
+/* ---------- optional cloud sync (Supabase, fetch-only, local-first) ----------
+   The app is fully functional with no backend: every log is saved locally
+   first (STORE_KEY above) and cloud sync only mirrors today's summary
+   (steps / body stats / quests / XP / streak / level / tier) plus live
+   group leaderboards. Cloud config + session live under their OWN
+   localStorage key, never inside the main store, so backup exports
+   (which serialize the store) cannot contain the project URL, anon key,
+   session tokens, or the Shortcut ingest token. The ingest token
+   plaintext is kept only in memory until dismissed; only its SHA-256
+   hash is sent to ingest_tokens. No SDK — plain fetch against Supabase
+   Auth (email OTP), PostgREST, RPCs, and the health-ingest function. */
+var CLOUD_KEY = "daily-mission-shareable-cloud-v1";
+var cloudState = {
+  url:"", anonKey:"", session:null, username:"", displayName:"",
+  lastSyncedAt:"", lastSource:"", groupId:"", baseline:null, ownerId:"",
+  status:"", busy:"", otpSent:false, tokenPlain:"", syncing:false,
+  syncQueued:false, suppressSchedule:false, lastSig:"", boardBusy:false,
+  groups:null, board:null, boardGroupId:"",
+  draft:{url:"",anonKey:"",email:"",otp:"",username:"",displayName:"",groupName:"",joinCode:""}
+};
+(function loadCloud(){
+  try{
+    var raw=window.localStorage.getItem(CLOUD_KEY);
+    if(!raw)return;
+    var c=JSON.parse(raw);
+    if(!c||typeof c!=="object")return;
+    if(typeof c.url==="string")cloudState.url=c.url;
+    if(typeof c.anonKey==="string")cloudState.anonKey=c.anonKey;
+    if(c.session&&typeof c.session==="object"&&typeof c.session.access_token==="string"&&typeof c.session.userId==="string"){
+      cloudState.session={access_token:c.session.access_token,
+        refresh_token:typeof c.session.refresh_token==="string"?c.session.refresh_token:"",
+        userId:c.session.userId,email:typeof c.session.email==="string"?c.session.email:"",
+        expiresAt:Number(c.session.expiresAt)||0};
+    }
+    if(typeof c.username==="string")cloudState.username=c.username;
+    if(typeof c.displayName==="string")cloudState.displayName=c.displayName;
+    if(typeof c.lastSyncedAt==="string")cloudState.lastSyncedAt=c.lastSyncedAt;
+    if(typeof c.lastSource==="string")cloudState.lastSource=c.lastSource;
+    if(typeof c.groupId==="string")cloudState.groupId=c.groupId;
+    if(typeof c.ownerId==="string")cloudState.ownerId=c.ownerId;
+    if(c.baseline&&typeof c.baseline==="object"&&typeof c.baseline.date==="string")cloudState.baseline=c.baseline;
+  }catch(e){}
+  cloudState.draft.url=cloudState.url;
+  cloudState.draft.anonKey=cloudState.anonKey;
+  cloudState.draft.email=cloudState.session?cloudState.session.email:"";
+  cloudState.draft.username=cloudState.username;
+  cloudState.draft.displayName=cloudState.displayName||((store.profile&&store.profile.name)||"");
+})();
+function cloudPersist(){
+  /* Deliberately excludes draft.otp and tokenPlain — plaintext secrets
+     other than the session itself never touch localStorage. */
+  try{
+    window.localStorage.setItem(CLOUD_KEY,JSON.stringify({
+      url:cloudState.url,anonKey:cloudState.anonKey,session:cloudState.session,
+      username:cloudState.username,displayName:cloudState.displayName,
+      lastSyncedAt:cloudState.lastSyncedAt,lastSource:cloudState.lastSource,
+      groupId:cloudState.groupId,baseline:cloudState.baseline,ownerId:cloudState.ownerId}));
+  }catch(e){}
+}
+function cloudConfigured(){return !!(cloudState.url&&cloudState.anonKey);}
+function cloudConnected(){return cloudConfigured()&&!!(cloudState.session&&cloudState.session.access_token&&cloudState.session.userId);}
+function cloudIngestUrl(){return cloudState.url?cloudState.url+"/functions/v1/health-ingest":"";}
+function setCloudStatus(msg){
+  cloudState.status=msg||"";
+  ["cloud-status","cloud-compete-status"].forEach(function(id){
+    var el=document.getElementById(id);
+    if(el)el.textContent=cloudState.status;
+  });
+}
+function cloudLastSyncedLabel(){
+  if(!cloudState.lastSyncedAt)return "Not synced yet on this phone.";
+  var d=new Date(cloudState.lastSyncedAt);
+  var when=isNaN(d.getTime())?cloudState.lastSyncedAt:d.toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  return "Last synced "+when+(cloudState.lastSource?" · source: "+cloudState.lastSource:"");
+}
+function normalizeCloudUrl(u){
+  u=String(u||"").trim().replace(/\/+$/,"");
+  u=u.replace(/\/(rest|auth|functions)\/v1(\/.*)?$/,"").replace(/\/+$/,"");
+  return u;
+}
+function cloudKeyRole(key){
+  /* Refuse a service_role key pasted by mistake: it bypasses RLS and must
+     never live in a browser. Anon/publishable keys are safe to store. */
+  try{
+    var parts=String(key||"").split(".");
+    if(parts.length!==3)return "";
+    var b64=parts[1].replace(/-/g,"+").replace(/_/g,"/");
+    while(b64.length%4)b64+="=";
+    var payload=JSON.parse(decodeURIComponent(escape(atob(b64))));
+    return payload.role||"";
+  }catch(e){return "";}
+}
+function cloudSaveConfigFromDraft(){
+  var url=normalizeCloudUrl(cloudState.draft.url);
+  var key=String(cloudState.draft.anonKey||"").trim();
+  if(!url&&!key){cloudState.url="";cloudState.anonKey="";cloudPersist();return "";}
+  if(!/^https?:\/\/[^\s/]+/.test(url))return "Project URL looks off — it should look like https://yourproject.supabase.co";
+  if(key.length<10)return "Paste the anon / publishable key too (Supabase → Settings → API).";
+  if(cloudKeyRole(key)==="service_role")return "That is the service_role key — never put that in a browser. Use the anon / publishable key instead.";
+  if(url!==cloudState.url||key!==cloudState.anonKey){
+    /* Pointing at a different project invalidates the old session/groups. */
+    cloudState.session=null;cloudState.groups=null;cloudState.board=null;cloudState.baseline=null;
+    cloudState.groupId="";cloudState.username="";cloudState.draft.username="";cloudState.ownerId="";
+  }
+  cloudState.url=url;cloudState.anonKey=key;
+  cloudState.draft.url=url;cloudState.draft.anonKey=key;
+  cloudPersist();
+  return "";
+}
+function cloudErrorMessage(status,data){
+  var msg="";
+  if(data&&typeof data==="object")msg=data.msg||data.message||data.error_description||data.error||data.hint||"";
+  if(typeof msg!=="string")msg="";
+  if(status===401||status===403)return msg||"Sign-in expired or not allowed — request a fresh email code.";
+  if(status===404)return msg||"Not found — check the project URL and that the backend tables/functions are deployed.";
+  if(status===409)return msg||"That value is already taken (username?) — try another.";
+  if(status===429)return "Too many requests — wait a minute and try again.";
+  return msg||("Cloud request failed ("+status+"). Local logging is unaffected.");
+}
+function cloudFetch(path,opts,retried){
+  opts=opts||{};
+  var headers={"apikey":cloudState.anonKey};
+  if(opts.auth!==false&&cloudState.session&&cloudState.session.access_token)
+    headers["Authorization"]="Bearer "+cloudState.session.access_token;
+  if(opts.body!==undefined)headers["Content-Type"]="application/json";
+  if(opts.prefer)headers["Prefer"]=opts.prefer;
+  return fetch(cloudState.url+path,{
+    method:opts.method||"GET",headers:headers,
+    body:opts.body!==undefined?JSON.stringify(opts.body):undefined
+  }).then(function(res){
+    return res.text().then(function(text){
+      var data=null;
+      if(text){try{data=JSON.parse(text);}catch(e){data=text;}}
+      if(res.status===401&&!retried&&opts.auth!==false&&cloudState.session&&cloudState.session.refresh_token){
+        return cloudRefreshSession().then(function(ok){
+          if(ok)return cloudFetch(path,opts,true);
+          throw new Error(cloudErrorMessage(res.status,data));
+        });
+      }
+      if(!res.ok)throw new Error(cloudErrorMessage(res.status,data));
+      return data;
+    });
+  },function(){
+    throw new Error("Offline or cannot reach Supabase — your logs are safe on this phone and sync will retry on next open / Sync now.");
+  });
+}
+function cloudRefreshSession(){
+  var rt=cloudState.session&&cloudState.session.refresh_token;
+  if(!rt||!cloudConfigured())return Promise.resolve(false);
+  return fetch(cloudState.url+"/auth/v1/token?grant_type=refresh_token",{
+    method:"POST",
+    headers:{"apikey":cloudState.anonKey,"Content-Type":"application/json"},
+    body:JSON.stringify({refresh_token:rt})
+  }).then(function(res){
+    if(!res.ok)throw new Error("refresh failed");
+    return res.text().then(function(text){
+      try{return text?JSON.parse(text):null;}catch(e){return null;}
+    });
+  }).then(function(data){
+    if(!data||!data.access_token)throw new Error("refresh failed");
+    cloudState.session.access_token=data.access_token;
+    if(data.refresh_token)cloudState.session.refresh_token=data.refresh_token;
+    cloudState.session.expiresAt=Date.now()+((Number(data.expires_in)||3600)*1000);
+    if(data.user&&data.user.id)cloudState.session.userId=data.user.id;
+    if(data.user&&data.user.email)cloudState.session.email=data.user.email;
+    cloudPersist();
+    return true;
+  }).catch(function(){
+    cloudState.session=null;cloudPersist();
+    setCloudStatus("☁️ Cloud sign-in expired — request a fresh email code in Setup. Local logging is unaffected.");
+    if(ui.tab==="setup"||ui.tab==="compete")render();
+    return false;
+  });
+}
+function cloudProfilePayload(){
+  var t=totals(),tier=myTier();
+  var p={id:cloudState.session.userId,tier:tier.index,level:t.level};
+  if(/^[A-Za-z0-9_]{3,24}$/.test(cloudState.username||""))p.username=cloudState.username;
+  var dn=(cloudState.displayName||"").trim().slice(0,60);
+  if(dn)p.display_name=dn;
+  return p;
+}
+function cloudEnsureProfile(){
+  /* daily_stats / groups / ingest_tokens all reference profiles(id), so
+     the profile row must exist before any of them are written. */
+  return cloudFetch("/rest/v1/profiles?on_conflict=id",{
+    method:"POST",body:cloudProfilePayload(),
+    prefer:"resolution=merge-duplicates,return=minimal"});
+}
+function cloudTodaySignature(){
+  var today=localDateStr(),d=peekDay(today);
+  return [today,d.steps,d.bodyWeightLb,d.bodyFatPct,d.muscleMassLb,
+    big5Count(today),exDoneCount(today),d.meals.length].join("|");
+}
+var cloudPushTimer=null;
+function scheduleCloudPush(){
+  /* Called from save(): debounced auto-push when today's summary actually
+     changed. No config / no session / suppressed (during pull-merge) =
+     complete no-op, so local-first logging never waits on the network. */
+  try{
+    if(cloudState.suppressSchedule||!cloudConnected())return;
+    var sig=cloudTodaySignature();
+    if(sig===cloudState.lastSig)return;
+    cloudState.lastSig=sig;
+    if(cloudPushTimer)clearTimeout(cloudPushTimer);
+    cloudPushTimer=setTimeout(function(){cloudSync("auto");},2500);
+  }catch(e){}
+}
+function cloudMergeRemote(row){
+  /* Merge today's pulled daily_stats into local. Steps take the max.
+     Weight/body fat/muscle: the remote (Shortcut) value wins UNLESS the
+     local value changed since the last sync baseline — then the person
+     just logged it here and local wins, so a pull never reverts a fresh
+     manual weigh-in. Returns true if local data changed. */
+  if(!row||typeof row!=="object")return false;
+  var today=localDateStr(),d=day(today),changed=false;
+  var base=(cloudState.baseline&&cloudState.baseline.date===today)?cloudState.baseline:null;
+  var remoteSteps=row.steps!=null&&isFinite(Number(row.steps))?Math.max(0,Math.min(200000,Math.round(Number(row.steps)))):null;
+  if(remoteSteps!==null&&remoteSteps>d.steps){
+    d.steps=remoteSteps;
+    if(row.source==="health-ingest"||row.source==="shortcut")d.stepsSource="shortcut";
+    d.stepsSyncedAt=new Date().toISOString();
+    changed=true;
+  }
+  var fields=[
+    ["weight_lb","bodyWeightLb","weightLb",50,1000],
+    ["body_fat_pct","bodyFatPct","bodyFatPct",1,75],
+    ["muscle_mass_lb","muscleMassLb","muscleMassLb",10,500]
+  ];
+  fields.forEach(function(f){
+    if(row[f[0]]==null||!isFinite(Number(row[f[0]])))return;
+    var remote=Number(row[f[0]]);
+    if(remote<f[3]||remote>f[4])return;
+    var local=d[f[1]];
+    var localChanged=base?local!==base[f[0]]:false;
+    if(localChanged)return;
+    if(local!==remote){d[f[1]]=remote;changed=true;}
+    if(store.profile&&store.profile[f[2]]!==remote){store.profile[f[2]]=remote;changed=true;}
+  });
+  if(row.source)cloudState.lastSource=String(row.source).slice(0,40);
+  return changed;
+}
+function cloudTodayPayload(remoteSteps){
+  /* Only fields with real values are sent for health data: a missing or
+     zero local value must never overwrite what the Shortcut ingested.
+     PostgREST merge-duplicates updates only the columns provided. */
+  var today=localDateStr(),d=peekDay(today),t=totals(),tier=myTier();
+  var payload={user_id:cloudState.session.userId,date:today,
+    quests_done:big5Count(today),xp:t.xp,streak:streakFor(today),
+    level:t.level,tier:tier.index,source:"app"};
+  var steps=Math.max(d.steps||0,remoteSteps||0);
+  if(steps>0)payload.steps=steps;
+  if(d.bodyWeightLb!=null&&d.bodyWeightLb>0)payload.weight_lb=d.bodyWeightLb;
+  if(d.bodyFatPct!=null&&d.bodyFatPct>0)payload.body_fat_pct=d.bodyFatPct;
+  if(d.muscleMassLb!=null&&d.muscleMassLb>0)payload.muscle_mass_lb=d.muscleMassLb;
+  return payload;
+}
+function cloudSync(reason){
+  if(!cloudConnected())return Promise.resolve(false);
+  if(cloudState.syncing){cloudState.syncQueued=true;return Promise.resolve(false);}
+  cloudState.syncing=true;
+  if(reason==="manual")setCloudStatus("☁️ Syncing…");
+  var today=localDateStr(),remoteRow=null,mergedChanged=false;
+  return cloudEnsureProfile().then(function(){
+    return cloudFetch("/rest/v1/daily_stats?user_id=eq."+encodeURIComponent(cloudState.session.userId)+
+      "&date=eq."+today+"&select=*&limit=1");
+  }).then(function(rows){
+    remoteRow=Array.isArray(rows)&&rows.length?rows[0]:null;
+    cloudState.suppressSchedule=true;
+    try{mergedChanged=cloudMergeRemote(remoteRow);if(mergedChanged)save();}
+    finally{cloudState.suppressSchedule=false;}
+    var remoteSteps=remoteRow&&remoteRow.steps!=null?Number(remoteRow.steps):0;
+    return cloudFetch("/rest/v1/daily_stats?on_conflict=user_id,date",{
+      method:"POST",body:cloudTodayPayload(isFinite(remoteSteps)?remoteSteps:0),
+      prefer:"resolution=merge-duplicates,return=minimal"});
+  }).then(function(){
+    var d=peekDay(today);
+    cloudState.baseline={date:today,steps:d.steps||0,
+      weight_lb:d.bodyWeightLb,body_fat_pct:d.bodyFatPct,muscle_mass_lb:d.muscleMassLb};
+    cloudState.lastSyncedAt=new Date().toISOString();
+    if(!remoteRow||!remoteRow.source)cloudState.lastSource="app";
+    cloudState.lastSig=cloudTodaySignature();
+    cloudPersist();
+    setCloudStatus("☁️ Synced · "+cloudLastSyncedLabel()+(mergedChanged?" · pulled newer health data in":""));
+    if(mergedChanged||reason==="manual"||ui.tab==="setup")render();
+    return true;
+  }).catch(function(err){
+    /* Never block logging: report on the status line and move on. The
+       push is skipped when the pull failed, so stale local health
+       fields cannot overwrite Shortcut-ingested values blind. */
+    setCloudStatus("☁️ "+(err&&err.message?err.message:"Sync failed — will retry. Local logging is unaffected."));
+    if(reason==="manual"&&ui.tab==="setup")render();
+    return false;
+  }).then(function(ok){
+    cloudState.syncing=false;
+    if(cloudState.syncQueued){cloudState.syncQueued=false;cloudSync("auto");}
+    return ok;
+  });
+}
+function cloudLoadGroups(){
+  if(!cloudConnected())return Promise.resolve(false);
+  return cloudFetch("/rest/v1/groups?select=id,name,code,owner_id&order=created_at.asc").then(function(rows){
+    cloudState.groups=Array.isArray(rows)?rows:[];
+    var known=cloudState.groups.some(function(g){return g.id===cloudState.groupId;});
+    if(!known)cloudState.groupId=cloudState.groups.length?cloudState.groups[0].id:"";
+    cloudPersist();
+    return cloudLoadBoard();
+  }).catch(function(err){
+    setCloudStatus("☁️ "+(err&&err.message?err.message:"Could not load groups."));
+    if(ui.tab==="compete")render();
+    return false;
+  });
+}
+function cloudLoadBoard(){
+  if(!cloudConnected()||!cloudState.groupId){cloudState.board=null;return Promise.resolve(false);}
+  if(cloudState.boardBusy)return Promise.resolve(false);
+  cloudState.boardBusy=true;
+  var gid=cloudState.groupId,today=localDateStr(),memberIds=[];
+  return cloudFetch("/rest/v1/group_members?group_id=eq."+encodeURIComponent(gid)+"&select=user_id")
+  .then(function(members){
+    memberIds=(Array.isArray(members)?members:[]).map(function(m){return m.user_id;}).filter(Boolean);
+    if(!memberIds.length){cloudState.board=[];cloudState.boardGroupId=gid;return null;}
+    var inList="("+memberIds.map(encodeURIComponent).join(",")+")";
+    return Promise.all([
+      cloudFetch("/rest/v1/profiles?id=in."+inList+"&select=id,username,display_name,tier,level"),
+      cloudFetch("/rest/v1/daily_stats?user_id=in."+inList+"&date=eq."+today+
+        "&select=user_id,date,steps,quests_done,xp,streak,level,tier,source")
+    ]);
+  }).then(function(results){
+    if(results){
+      var profiles={},stats={};
+      (results[0]||[]).forEach(function(p){profiles[p.id]=p;});
+      (results[1]||[]).forEach(function(s){stats[s.user_id]=s;});
+      cloudState.board=memberIds.map(function(id){
+        var p=profiles[id]||{},s=stats[id]||null;
+        return {userId:id,me:id===cloudState.session.userId,
+          name:p.display_name||p.username||"Grinder",
+          username:p.username||"",
+          tier:s&&s.tier!=null?s.tier:(p.tier!=null?p.tier:0),
+          level:s&&s.level!=null?s.level:(p.level!=null?p.level:1),
+          quests:s?s.quests_done:null,steps:s&&s.steps!=null?s.steps:null,
+          xp:s?s.xp:null,streak:s?s.streak:null,source:s?s.source:null};
+      }).sort(function(a,b){
+        return (b.quests==null?-1:b.quests)-(a.quests==null?-1:a.quests)||
+               (b.xp||0)-(a.xp||0)||(b.streak||0)-(a.streak||0)||(b.steps||0)-(a.steps||0);
+      });
+      cloudState.boardGroupId=gid;
+    }
+    cloudState.boardBusy=false;
+    if(ui.tab==="compete")render();
+    return true;
+  }).catch(function(err){
+    cloudState.boardBusy=false;
+    setCloudStatus("☁️ "+(err&&err.message?err.message:"Could not load the live leaderboard."));
+    if(ui.tab==="compete")render();
+    return false;
+  });
+}
+function cloudAdoptGroup(group){
+  if(!group||!group.id)return;
+  cloudState.groupId=group.id;
+  if(!Array.isArray(cloudState.groups))cloudState.groups=[];
+  if(!cloudState.groups.some(function(g){return g.id===group.id;}))cloudState.groups.push(group);
+  cloudPersist();
+  if(group.name){store.compete.groupName=String(group.name).slice(0,60);}
+  if(group.code){store.compete.groupCode=String(group.code).slice(0,20);}
+  cloudState.suppressSchedule=true;
+  try{save();}finally{cloudState.suppressSchedule=false;}
+}
+function sha256Hex(text){
+  if(!(window.crypto&&window.crypto.subtle&&window.crypto.subtle.digest))
+    return Promise.reject(new Error("This browser context cannot hash a token (needs a secure https page)."));
+  var bytes=[];
+  var encoded=unescape(encodeURIComponent(text));
+  for(var i=0;i<encoded.length;i++)bytes.push(encoded.charCodeAt(i));
+  return window.crypto.subtle.digest("SHA-256",new Uint8Array(bytes)).then(function(buf){
+    return Array.prototype.map.call(new Uint8Array(buf),function(b){
+      return b.toString(16).padStart(2,"0");
+    }).join("");
+  });
+}
+function cloudSetupHTML(){
+  var d=cloudState.draft,connected=cloudConnected(),configured=cloudConfigured();
+  var busy=cloudState.busy;
+  var html='<section class="card" id="cloud-setup" style="border-color:var(--cyan);scroll-margin-top:1rem" aria-label="Cloud sync (optional)">'+
+    '<h2 class="fd" style="font-size:22px">☁️ CLOUD SYNC <span class="pill">OPTIONAL</span></h2>'+
+    '<p class="dim">Daily Grind is <b>local-first</b>: everything works with no account and no server. '+
+    'Connect your own Supabase project only if you want today\'s steps / body stats / quests mirrored to the cloud, '+
+    'a live Compete leaderboard with friends, and Apple Health auto-sync through a Shortcut. '+
+    'Logging never waits on the network — if sync fails, your logs stay safe on this phone.</p>';
+  if(connected){
+    html+='<p style="font-weight:900;color:var(--accent)">✅ Signed in as '+esc(cloudState.session.email||"your account")+
+      (cloudState.username?' · @'+esc(cloudState.username):"")+'</p>';
+  }else if(configured){
+    html+='<p style="font-weight:900">☁️ Project saved — sign in with an email code below to turn sync on.</p>';
+  }
+  html+='<p class="dim" id="cloud-status" role="status" style="font-weight:800">'+
+    esc(cloudState.status||(connected?("☁️ "+cloudLastSyncedLabel()):""))+'</p>';
+  html+='<div class="field"><label for="cloud-url">SUPABASE PROJECT URL</label>'+
+    '<input id="cloud-url" data-cloud-field="url" inputmode="url" autocomplete="off" value="'+esc(d.url)+'" placeholder="https://yourproject.supabase.co"></div>'+
+    '<div class="field" style="margin-top:.5rem"><label for="cloud-anon-key">SUPABASE ANON / PUBLISHABLE KEY</label>'+
+    '<input id="cloud-anon-key" data-cloud-field="anonKey" type="password" autocomplete="off" value="'+esc(d.anonKey)+'" placeholder="eyJ… or sb_publishable_…"></div>'+
+    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-save-config" '+(busy?"disabled":"")+'>💾 Save connection</button>'+
+    (connected?'<button type="button" class="btn dark" data-action="cloud-sync-now" '+(busy?"disabled":"")+'>☁️ Sync now</button>'+
+      '<button type="button" class="btn ghost" data-action="cloud-sign-out" '+(busy?"disabled":"")+'>Sign out</button>':"")+'</div>'+
+    '<p class="dim" style="font-size:13px">The URL + anon key and your sign-in session are stored only on this phone, in a separate slot from your logs — they are <b>left out of backup exports</b>. Never paste the service_role key here.</p>';
+  if(!connected){
+    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">✉️ SIGN IN WITH AN EMAIL CODE</h3>'+
+      '<div class="field"><label for="cloud-email">EMAIL</label>'+
+      '<input id="cloud-email" data-cloud-field="email" type="email" autocomplete="email" value="'+esc(d.email)+'" placeholder="you@example.com"></div>'+
+      '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-send-code" '+(busy?"disabled":"")+'>'+
+      (busy==="otp"?"Sending…":"📧 Send code")+'</button></div>'+
+      '<div class="field" style="margin-top:.5rem"><label for="cloud-otp">6-DIGIT CODE FROM YOUR EMAIL</label>'+
+      '<input id="cloud-otp" data-cloud-field="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="'+esc(d.otp)+'" placeholder="123456"></div>'+
+      '<div class="row" style="margin-top:.5rem"><button type="button" class="btn dark" data-action="cloud-verify-code" '+(busy?"disabled":"")+'>'+
+      (busy==="verify"?"Checking…":"✅ Verify & sign in")+'</button></div>'+
+      '<p class="dim" style="font-size:13px">No password — Supabase emails a one-time code. First sign-in creates your account.</p>';
+  }else{
+    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">👤 CLOUD PROFILE</h3>'+
+      '<div class="grid2"><div class="field"><label for="cloud-username">USERNAME (3–24 letters, numbers, _)</label>'+
+      '<input id="cloud-username" data-cloud-field="username" autocomplete="off" value="'+esc(d.username)+'" placeholder="e.g. mickey_grinds"></div>'+
+      '<div class="field"><label for="cloud-display-name">DISPLAY NAME</label>'+
+      '<input id="cloud-display-name" data-cloud-field="displayName" value="'+esc(d.displayName)+'" placeholder="e.g. Mickey"></div></div>'+
+      '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-save-profile" '+(busy?"disabled":"")+'>💾 Save cloud profile</button></div>'+
+      '<p class="dim" style="font-size:13px">This is what friends see on the live leaderboard, with your character tier and level. Sync runs on app open, shortly after today\'s stats change, and whenever you tap Sync now. Steps merge by taking the higher number; weight / body fat / muscle from the Shortcut win unless you just logged them here.</p>';
+    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">🍎 PERSONAL SHORTCUT SYNC TOKEN</h3>'+
+      '<p class="dim" style="font-size:14px">Generate a token, paste it into the <b>Daily Grind Sync</b> Shortcut (guide below), and Apple Health steps + weight / body fat / lean mass land here automatically — set the automation for <b>9:00 PM</b> daily. The token is shown <b>once</b>; only its SHA-256 hash is stored in the cloud. Generating a new token revokes the old one.</p>'+
+      '<div class="row"><button type="button" class="btn dark" data-action="cloud-gen-token" '+(busy?"disabled":"")+'>'+
+      (busy==="token"?"Generating…":"🔑 Generate sync token")+'</button></div>';
+    if(cloudState.tokenPlain){
+      html+='<div id="cloud-token-once" style="margin-top:.75rem;border:2px dashed var(--gold);border-radius:12px;padding:.75rem">'+
+        '<p style="font-weight:900;margin:.2rem 0">⚠️ Copy this now — it will not be shown again.</p>'+
+        '<div class="field"><label for="cloud-token-value">YOUR SYNC TOKEN (treat it like a password)</label>'+
+        '<textarea class="code" id="cloud-token-value" rows="2" readonly>'+esc(cloudState.tokenPlain)+'</textarea></div>'+
+        '<div class="field" style="margin-top:.5rem"><label for="cloud-ingest-url">INGEST URL FOR THE SHORTCUT</label>'+
+        '<textarea class="code" id="cloud-ingest-url" rows="2" readonly>'+esc(cloudIngestUrl())+'</textarea></div>'+
+        '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-copy-token">📋 Copy token</button>'+
+        '<button type="button" class="btn ghost" data-action="cloud-copy-ingest">📋 Copy ingest URL</button>'+
+        '<button type="button" class="btn ghost" data-action="cloud-dismiss-token">Done — hide it</button></div></div>';
+    }
+    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">📲 SHORTCUT SETUP (SUMMARY)</h3>'+
+      '<ol class="steps-list">'+
+      '<li>Generate the token above and copy it plus the ingest URL (<code>'+esc(cloudIngestUrl()||"https://yourproject.supabase.co/functions/v1/health-ingest")+'</code>).</li>'+
+      '<li>In <b>Shortcuts</b>, build <b>Daily Grind Sync</b>: Find Health Samples for <b>Steps</b> (Start Date is Today, Group by Day), plus latest <b>Weight</b>, <b>Body Fat Percentage</b> and <b>Lean Body Mass</b> — each wrapped in an If so a missing measurement is skipped, never sent as 0.</li>'+
+      '<li>Pack a Dictionary: <code>date</code> (yyyy-MM-dd), <code>steps</code>, <code>weight_lb</code>, <code>body_fat_pct</code>, <code>muscle_mass_lb</code> (pounds and percent).</li>'+
+      '<li><b>Get Contents of URL</b> → POST to the ingest URL, headers <code>x-dg-token</code>: your token and <code>Content-Type</code>: <code>application/json</code>, request body = the Dictionary.</li>'+
+      '<li>Run it once by hand and allow Health access. Then <b>Automation → Time of Day → 9:00 PM daily → Run Shortcut</b>, with <b>Run Immediately</b> / Ask Before Running OFF.</li></ol>'+
+      '<p class="dim" style="font-size:13px">Full step-by-step: the Daily Grind Sync Shortcut guide that came with the backend (SHORTCUT.md). The one-tap <b>Sync Steps</b> button in the Steps section stays as a fallback either way.</p>';
+  }
+  return html+"</section>";
+}
+function cloudCompeteHTML(){
+  if(!cloudConnected()){
+    return '<section class="card" aria-label="Live cloud leaderboard"><h3 class="fd" style="font-size:20px">☁️ LIVE LEADERBOARD <span class="pill">OPTIONAL</span></h3>'+
+      '<p class="dim" style="font-size:14px">Connect cloud sync in Setup and this tab goes live: create or join a group by code and everyone\'s today x/5, steps, streak and armor update without swapping share codes. No cloud? The share-code game below works exactly as before.</p>'+
+      '<div class="row"><button type="button" class="btn primary" data-action="cloud-open-setup">☁️ Set up cloud sync</button></div></section>';
+  }
+  var d=cloudState.draft,groups=cloudState.groups||[];
+  var current=null;
+  groups.forEach(function(g){if(g.id===cloudState.groupId)current=g;});
+  var html='<section class="card" style="border-color:var(--cyan)" aria-label="Live cloud leaderboard">'+
+    '<h3 class="fd" style="font-size:20px">☁️ LIVE LEADERBOARD <span class="pill">● LIVE</span></h3>'+
+    '<p class="dim" id="cloud-compete-status" role="status" style="font-weight:800;font-size:13px">'+
+    esc(cloudState.status||("☁️ "+cloudLastSyncedLabel()))+'</p>';
+  if(groups.length){
+    html+='<div class="row" style="margin:.5rem 0">'+groups.map(function(g){
+      return '<button type="button" class="chipbtn'+(g.id===cloudState.groupId?" on":"")+'" data-action="cloud-select-group" data-id="'+esc(g.id)+'" aria-pressed="'+(g.id===cloudState.groupId)+'">'+
+        esc(g.name)+(g.code?' · <code>'+esc(g.code)+"</code>":"")+"</button>";
+    }).join("")+"</div>";
+    if(current&&current.code)
+      html+='<p class="dim" style="font-size:13px">Friends join with code <code>'+esc(current.code)+'</code> after signing in to cloud sync. <button type="button" class="btn ghost" data-action="cloud-copy-group-code" data-code="'+esc(current.code)+'">📋 Copy code</button></p>';
+  }
+  html+='<div class="grid2"><div class="field"><label for="cloud-group-name">CREATE A LIVE GROUP</label>'+
+    '<input id="cloud-group-name" data-cloud-field="groupName" value="'+esc(d.groupName)+'" placeholder="e.g. Big Boyz"></div>'+
+    '<div class="field"><label for="cloud-join-code">JOIN BY CODE</label>'+
+    '<input id="cloud-join-code" data-cloud-field="joinCode" autocomplete="off" value="'+esc(d.joinCode)+'" placeholder="e.g. GRIND234"></div></div>'+
+    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-create-group">➕ Create group</button>'+
+    '<button type="button" class="btn dark" data-action="cloud-join-group">🤝 Join group</button>'+
+    '<button type="button" class="btn ghost" data-action="cloud-refresh-board">↻ Refresh</button></div>';
+  if(cloudState.board&&cloudState.boardGroupId===cloudState.groupId){
+    if(!cloudState.board.length){
+      html+='<p class="dim" style="margin-top:.75rem">No members yet — share the group code and get the crew in.</p>';
+    }else{
+      html+='<div style="margin-top:.75rem">'+cloudState.board.map(function(r,i){
+        var tierIdx=Math.max(0,Math.min(7,Math.round(Number(r.tier)||0)));
+        return '<div class="leader'+(r.me?" me":"")+'"><b class="font-display" style="width:26px;text-align:center">'+(i+1)+"</b>"+
+          '<div style="flex-shrink:0">'+avatarSVG(tierIdx,52)+"</div>"+
+          '<div style="flex:1;min-width:0"><b>'+esc(r.name)+(r.me?" (you)":"")+"</b> "+
+          '<span class="pill">'+esc(TIERS[tierIdx].name)+"</span>"+
+          '<span class="dim" style="display:block;font-size:13px">'+
+          (r.quests==null?"No sync yet today":"Today "+r.quests+"/5 quests")+
+          (r.steps!=null?" · 👟 "+Number(r.steps).toLocaleString():"")+
+          (r.streak!=null?" · 🔥 "+r.streak+"-day streak":"")+
+          " · Level "+esc(r.level)+"</span></div>"+
+          '<b class="font-display">'+(r.quests==null?"—":r.quests)+'<span class="dim" style="font-size:12px">/5</span></b></div>';
+      }).join("")+"</div>";
+    }
+  }else if(cloudState.groupId){
+    html+='<p class="dim" style="margin-top:.75rem">Loading live standings…</p>';
+  }else{
+    html+='<p class="dim" style="margin-top:.75rem">Create a group or join one by code to see live standings. The share-code leaderboard below still works meanwhile.</p>';
+  }
+  return html+"</section>";
+}
+function cloudInit(){
+  /* Pull + push on open when already connected; a no-op otherwise. */
+  if(cloudConnected())cloudSync("open");
+}
+
 /* ---------- actions ---------- */
 function syncExerciseDone(key){
   var d=day(ui.date);
@@ -2127,7 +2643,7 @@ document.addEventListener("click",function(ev){
   if(action==="prev-day"){ui.date=shift(ui.date,-1);ui.editingTarget=null;render();}
   else if(action==="next-day"){ui.date=shift(ui.date,1);ui.editingTarget=null;render();}
   else if(action==="today"){ui.date=localDateStr();render();}
-  else if(action==="tab"){ui.tab=el.getAttribute("data-tab");render();window.scrollTo(0,0);}
+  else if(action==="tab"){ui.tab=el.getAttribute("data-tab");render();window.scrollTo(0,0);if(ui.tab==="compete"&&cloudConnected())cloudLoadGroups();}
   else if(action==="add-ai-key"){ui.tab="setup";render();
     var aiSec=document.getElementById("ai-setup");
     if(aiSec)aiSec.scrollIntoView({behavior:"smooth",block:"start"});
@@ -2172,7 +2688,9 @@ document.addEventListener("click",function(ev){
   }
   else if(action==="wiz-next"){store.settings.wizardStep=Math.min(4,(store.settings.wizardStep||1)+1);save();render();window.scrollTo(0,0);}
   else if(action==="wiz-back"){store.settings.wizardStep=Math.max(1,(store.settings.wizardStep||1)-1);save();render();window.scrollTo(0,0);}
-  else if(action==="wiz-finish"){store.settings.onboarded=true;store.settings.wizardStep=1;ui.tab="mission";save();render();window.scrollTo(0,0);showNotice("🚀 Welcome to the Grind"+(store.profile&&store.profile.name?", "+store.profile.name:"")+" — Big Boy 5 starts now. x/5, let's go.",true);}
+  else if(action==="wiz-finish"){store.settings.onboarded=true;store.settings.wizardStep=1;ui.tab="mission";save();render();window.scrollTo(0,0);
+    /* No welcome banner on Mission — clear any lingering setup notice. */
+    var noticeEl=document.getElementById("notice");if(noticeEl)noticeEl.innerHTML="";}
   else if(action==="log-body-stats"){
     var gv=function(id){var n=document.getElementById(id);return n&&n.value.trim()!==""?Number(n.value):null;};
     var bw=gv("bs-weight"),bf=gv("bs-bodyfat"),mm=gv("bs-muscle");
@@ -2399,14 +2917,20 @@ document.addEventListener("click",function(ev){
     var navEl=clone.querySelector("#bottomnav");if(navEl)navEl.innerHTML="";
     var noticeEl=clone.querySelector("#notice");if(noticeEl)noticeEl.innerHTML="";
     clone.querySelectorAll("input,textarea").forEach(function(n){n.removeAttribute("value");n.textContent="";});
+    var tokClone=clone.querySelector("#cloud-token-once");if(tokClone)tokClone.remove();
     download("index.html","<!doctype html>\n"+clone.outerHTML,"text/html");
     showNotice("⬇️ index.html downloaded — upload that file to your GitHub repo (Setup → Owner / publishing).",true);
   }
   else if(action==="export-data"){
     var backup=JSON.parse(JSON.stringify(store));
     if(backup.settings&&backup.settings.ai)backup.settings.ai.apiKey="";
+    /* Cloud config/session/token live under CLOUD_KEY, outside the store,
+       so they are never in here; strip defensively in case an old or
+       hand-edited store ever carries them. */
+    if(backup.settings){delete backup.settings.cloud;delete backup.settings.supabase;}
+    delete backup.cloud;delete backup.supabase;
     download("daily-grind-backup-"+localDateStr()+".json",JSON.stringify(backup,null,2),"application/json");
-    showNotice("⬇️ Backup exported (AI key left out on purpose) — keep it somewhere safe.",true);
+    showNotice("⬇️ Backup exported (AI key and cloud sign-in left out on purpose) — keep it somewhere safe.",true);
   }
   else if(action==="import-data"){
     if(Object.keys(store.days).length&&!ui.importArmed){
@@ -2417,16 +2941,174 @@ document.addEventListener("click",function(ev){
       var ii=document.getElementById("import-input");if(ii)ii.click();
     }
   }
+  else if(action==="cloud-open-setup"){ui.tab="setup";render();window.scrollTo(0,0);
+    var cs=document.getElementById("cloud-setup");if(cs)cs.scrollIntoView({behavior:"smooth",block:"start"});}
+  else if(action==="cloud-save-config"){
+    var cfgErr=cloudSaveConfigFromDraft();
+    if(cfgErr){setCloudStatus("☁️ "+cfgErr);render();return;}
+    setCloudStatus(cloudConfigured()?"☁️ Connection saved on this phone — now sign in with an email code.":"☁️ Cloud connection cleared. The app keeps working locally.");
+    render();
+  }
+  else if(action==="cloud-send-code"){
+    var cfgErr2=cloudSaveConfigFromDraft();
+    if(cfgErr2){setCloudStatus("☁️ "+cfgErr2);render();return;}
+    var email=String(cloudState.draft.email||"").trim();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setCloudStatus("☁️ Type a valid email first.");render();return;}
+    cloudState.busy="otp";setCloudStatus("☁️ Sending your code…");render();
+    cloudFetch("/auth/v1/otp",{method:"POST",auth:false,body:{email:email,create_user:true}})
+    .then(function(){
+      cloudState.busy="";cloudState.otpSent=true;cloudState.draft.otp="";
+      setCloudStatus("☁️ Code sent to "+email+" — type the 6 digits below. (Check spam if it hides.)");
+      render();var otpEl=document.getElementById("cloud-otp");if(otpEl)otpEl.focus();
+    }).catch(function(err){
+      cloudState.busy="";setCloudStatus("☁️ "+err.message);render();
+    });
+  }
+  else if(action==="cloud-verify-code"){
+    var cfgErr3=cloudSaveConfigFromDraft();
+    if(cfgErr3){setCloudStatus("☁️ "+cfgErr3);render();return;}
+    var email2=String(cloudState.draft.email||"").trim();
+    var token=String(cloudState.draft.otp||"").replace(/\D/g,"");
+    if(token.length!==6){setCloudStatus("☁️ The code is 6 digits — check your email and type it exactly.");render();return;}
+    cloudState.busy="verify";setCloudStatus("☁️ Checking your code…");render();
+    cloudFetch("/auth/v1/verify",{method:"POST",auth:false,body:{type:"email",email:email2,token:token}})
+    .then(function(data){
+      if(!data||!data.access_token||!data.user||!data.user.id)throw new Error("Sign-in response was incomplete — request a fresh code.");
+      cloudState.session={access_token:data.access_token,refresh_token:data.refresh_token||"",
+        userId:data.user.id,email:data.user.email||email2,
+        expiresAt:Date.now()+((Number(data.expires_in)||3600)*1000)};
+      cloudState.busy="";cloudState.otpSent=false;cloudState.draft.otp="";
+      if(cloudState.ownerId&&cloudState.ownerId!==data.user.id){
+        /* Different account on this phone: do not carry over the previous
+           person's username, group, or merge baseline. */
+        cloudState.username="";cloudState.displayName="";cloudState.groupId="";
+        cloudState.baseline=null;cloudState.groups=null;cloudState.board=null;
+        cloudState.draft.username="";cloudState.draft.displayName="";
+      }
+      cloudState.ownerId=data.user.id;
+      if(!cloudState.displayName)cloudState.displayName=(store.profile&&store.profile.name)||"";
+      cloudState.draft.displayName=cloudState.displayName;
+      cloudPersist();
+      setCloudStatus("☁️ Signed in — syncing today and loading your groups…");
+      render();
+      cloudSync("manual").then(function(){cloudLoadGroups();});
+    }).catch(function(err){
+      cloudState.busy="";setCloudStatus("☁️ "+err.message);render();
+    });
+  }
+  else if(action==="cloud-sign-out"){
+    var finishSignOut=function(){
+      cloudState.session=null;cloudState.groups=null;cloudState.board=null;
+      cloudState.tokenPlain="";cloudState.baseline=null;cloudState.busy="";
+      cloudPersist();
+      setCloudStatus("☁️ Signed out. Your logs stay on this phone; cloud sync is off until you sign in again.");
+      render();
+    };
+    if(cloudConnected()){
+      cloudState.busy="signout";render();
+      cloudFetch("/auth/v1/logout",{method:"POST"}).then(finishSignOut,finishSignOut);
+    }else finishSignOut();
+  }
+  else if(action==="cloud-save-profile"){
+    if(!cloudConnected()){setCloudStatus("☁️ Sign in first.");render();return;}
+    var uname=String(cloudState.draft.username||"").trim();
+    var dname=String(cloudState.draft.displayName||"").trim().slice(0,60);
+    if(uname&&!/^[A-Za-z0-9_]{3,24}$/.test(uname)){
+      setCloudStatus("☁️ Username must be 3–24 characters: letters, numbers, underscores.");render();return;}
+    cloudState.username=uname;cloudState.displayName=dname;cloudPersist();
+    cloudState.busy="profile";setCloudStatus("☁️ Saving cloud profile…");render();
+    cloudEnsureProfile().then(function(){
+      cloudState.busy="";setCloudStatus("☁️ Cloud profile saved"+(uname?" — @"+uname:"")+". Friends will see this on the live leaderboard.");
+      render();
+    }).catch(function(err){cloudState.busy="";setCloudStatus("☁️ "+err.message);render();});
+  }
+  else if(action==="cloud-sync-now"){
+    if(!cloudConnected()){setCloudStatus("☁️ Sign in first — sync needs your account.");render();return;}
+    cloudSync("manual").then(function(){if(cloudState.groupId)cloudLoadBoard();});
+  }
+  else if(action==="cloud-gen-token"){
+    if(!cloudConnected()){setCloudStatus("☁️ Sign in first.");render();return;}
+    if(!(window.crypto&&window.crypto.getRandomValues)){
+      setCloudStatus("☁️ This browser cannot generate a secure token.");render();return;}
+    var bytes=new Uint8Array(24);window.crypto.getRandomValues(bytes);
+    var plain="dg_"+Array.prototype.map.call(bytes,function(b){return b.toString(16).padStart(2,"0");}).join("");
+    cloudState.busy="token";setCloudStatus("☁️ Generating your sync token…");render();
+    cloudEnsureProfile().then(function(){return sha256Hex(plain);}).then(function(hash){
+      return cloudFetch("/rest/v1/ingest_tokens",{method:"POST",
+        body:{user_id:cloudState.session.userId,token_hash:hash,label:"Daily Grind Sync Shortcut"},
+        prefer:"return=minimal"}).then(function(){
+        /* New token replaces the old: revoke every other active token. */
+        return cloudFetch("/rest/v1/ingest_tokens?user_id=eq."+encodeURIComponent(cloudState.session.userId)+
+          "&token_hash=neq."+hash+"&revoked_at=is.null",
+          {method:"PATCH",body:{revoked_at:new Date().toISOString()},prefer:"return=minimal"})
+          .catch(function(){return null;});
+      });
+    }).then(function(){
+      cloudState.busy="";cloudState.tokenPlain=plain;
+      setCloudStatus("☁️ Token created — copy it now, it will not be shown again. Any previous token is revoked.");
+      render();
+      var tokEl=document.getElementById("cloud-token-once");
+      if(tokEl)tokEl.scrollIntoView({behavior:"smooth",block:"center"});
+    }).catch(function(err){
+      cloudState.busy="";cloudState.tokenPlain="";
+      setCloudStatus("☁️ "+err.message);render();
+    });
+  }
+  else if(action==="cloud-copy-token"){if(cloudState.tokenPlain)copyText(cloudState.tokenPlain,"📋 Sync token copied — paste it into the Shortcut header, then hide it here.");}
+  else if(action==="cloud-copy-ingest"){copyText(cloudIngestUrl(),"📋 Ingest URL copied.");}
+  else if(action==="cloud-dismiss-token"){cloudState.tokenPlain="";setCloudStatus("☁️ Token hidden. Lost it? Generate a new one (the old one stops working).");render();}
+  else if(action==="cloud-create-group"){
+    if(!cloudConnected()){setCloudStatus("☁️ Sign in first.");render();return;}
+    var gname=String(cloudState.draft.groupName||"").trim().slice(0,60);
+    if(!gname){setCloudStatus("☁️ Name your group first — e.g. Big Boyz.");render();return;}
+    setCloudStatus("☁️ Creating your live group…");render();
+    cloudEnsureProfile().then(function(){
+      return cloudFetch("/rest/v1/rpc/create_group",{method:"POST",body:{p_name:gname}});
+    }).then(function(group){
+      var g=Array.isArray(group)?group[0]:group;
+      cloudAdoptGroup(g);cloudState.draft.groupName="";
+      setCloudStatus("☁️ Group created"+(g&&g.code?" — friends join with code "+g.code:"")+". You are live on the leaderboard.");
+      render();cloudLoadBoard();
+    }).catch(function(err){setCloudStatus("☁️ "+err.message);render();});
+  }
+  else if(action==="cloud-join-group"){
+    if(!cloudConnected()){setCloudStatus("☁️ Sign in first.");render();return;}
+    var jcode=String(cloudState.draft.joinCode||"").trim().toUpperCase();
+    if(!jcode){setCloudStatus("☁️ Type the group code your friend sent.");render();return;}
+    setCloudStatus("☁️ Joining group…");render();
+    cloudEnsureProfile().then(function(){
+      return cloudFetch("/rest/v1/rpc/join_group_by_code",{method:"POST",body:{p_code:jcode}});
+    }).then(function(group){
+      var g=Array.isArray(group)?group[0]:group;
+      cloudAdoptGroup(g);cloudState.draft.joinCode="";
+      setCloudStatus("☁️ Joined "+((g&&g.name)||"the group")+" — live standings below.");
+      render();cloudSync("auto");cloudLoadBoard();
+    }).catch(function(err){setCloudStatus("☁️ "+err.message);render();});
+  }
+  else if(action==="cloud-select-group"){
+    cloudState.groupId=el.getAttribute("data-id")||"";cloudState.board=null;cloudPersist();
+    render();cloudLoadBoard();
+  }
+  else if(action==="cloud-refresh-board"){
+    setCloudStatus("☁️ Refreshing…");
+    cloudSync("auto").then(function(){return cloudLoadGroups();});
+  }
+  else if(action==="cloud-copy-group-code"){copyText(el.getAttribute("data-code")||"","📋 Group code copied — send it to the crew.");}
   else if(action==="reset-data"){
     if(!ui.resetArmed){ui.resetArmed=true;render();showNotice("⚠️ That erases every log on this phone. Tap again only if you're sure.");}
-    else{store=blankStore();ui.resetArmed=false;save();render();showNotice("Erased. Fresh mission, day one. 🌱",true);}
+    else{store=blankStore();ui.resetArmed=false;try{window.localStorage.removeItem(CLOUD_KEY);}catch(e){}cloudState.url="";cloudState.anonKey="";cloudState.session=null;cloudState.username="";cloudState.displayName="";cloudState.lastSyncedAt="";cloudState.lastSource="";cloudState.groupId="";cloudState.baseline=null;cloudState.ownerId="";cloudState.groups=null;cloudState.board=null;cloudState.tokenPlain="";cloudState.status="";cloudState.draft={url:"",anonKey:"",email:"",otp:"",username:"",displayName:"",groupName:"",joinCode:""};save();render();showNotice("Erased — logs and cloud sign-in. Fresh mission, day one. 🌱",true);}
   }
 });
 document.addEventListener("input",function(ev){
   var el=ev.target;
   if(!el.hasAttribute)return;
   var future=ui.date>localDateStr()&&ui.tab==="mission";
-  if(el.hasAttribute("data-set-field")){
+  if(el.hasAttribute("data-cloud-field")){
+    /* Drafts live in memory so re-renders (sync status, busy states)
+       never eat what the person is typing. OTP/token stay memory-only. */
+    cloudState.draft[el.getAttribute("data-cloud-field")]=el.value;
+  }
+  else if(el.hasAttribute("data-set-field")){
     if(future)return;
     var key=el.getAttribute("data-key"),i=Number(el.getAttribute("data-index")),field=el.getAttribute("data-set-field");
     var d=day(ui.date);
@@ -2557,10 +3239,12 @@ function attachPhoto(file){
       render();
       if(zeroWarning)showNotice("🍎 Shortcut returned 0 steps, so your logged steps were kept. Check the Shortcut's Start Date filter is set to Today (Setup tab).");
       else showNotice("🍎 Synced from Apple Health: "+applied.join(" · ")+". Big Boy 5 updated. 👑",true);
+      cloudInit();
       return;
     }
   }catch(e){}
   render();
+  cloudInit();
   maybeRecapNotification();
   if(ui.recapBanner)showNotice(ui.recapBanner,true);
   if(!storageOK)showNotice("⚠️ This browser blocked saving (private mode?) — logs won't stick here. Open the app normally, not in a private tab.");
