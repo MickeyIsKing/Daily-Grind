@@ -327,6 +327,7 @@ var DEFAULT_PAGES_URL = "https://mickeyisking.github.io/Daily-Grind/";
    what protects data); both stay editable under Setup -> Cloud sync ->
    Advanced if the backend ever moves. Never a service_role key here. */
 var DEFAULT_CLOUD_URL = "https://ultaynvlxgyxdikderyu.supabase.co";
+var SHORTCUT_ICLOUD_URL = "https://www.icloud.com/shortcuts/af12f30c475d4eb88e8663563a3e0d55";
 var DEFAULT_CLOUD_KEY = "sb_publishable_iSZMLyvN26Q9o90DaH9W6w_o-uuxSIG";
 var storageOK = true;
 function blankStore(){return {days:{},overrides:{},profile:null,compete:{groupName:"",groupCode:"",friends:[]},settings:{pagesUrl:DEFAULT_PAGES_URL,shortcutName:"Daily Grind Steps",setupDismissed:false,profileSkipped:false,onboarded:false,wizardStep:1,rest:{auto:true,seconds:90,muted:false},notifyRecap:false,lastRecapShown:"",ai:{provider:"",apiKey:"",model:""}}};}
@@ -818,26 +819,24 @@ function wizardHTML(){
   if(step===2){
     var busy=cloudState.busy,connected=cloudConnected();
     var html=head+'<h2 class="fd" style="font-size:24px">2️⃣ CONNECT APPLE HEALTH 🍎</h2>'+
-      '<p class="dim">Connect once and a Shortcut sync auto-fills your <b>steps, weight, body fat and muscle mass</b> from Apple Health — no typing them in every day. It takes a username (no email, no password) and about two minutes to build the Shortcut.</p>'+
+      '<p class="dim">Connect once and Apple Health auto-fills your <b>steps, weight, body fat and muscle mass</b> — no typing them in every day. Your account is created automatically (no email, no password, no form); then one tap adds the ready-made Shortcut.</p>'+
       '<p class="dim" id="cloud-status" role="status" style="font-weight:800">'+esc(cloudState.status||"")+'</p>';
     if(!connected){
-      html+='<div class="field"><label for="wiz-username">CHOOSE A USERNAME (3–24 letters, numbers, _)</label>'+
-        '<input id="wiz-username" data-cloud-field="username" autocomplete="off" value="'+esc(cloudState.draft.username)+'" placeholder="e.g. mickey_grinds"></div>'+
-        '<div class="row" style="margin-top:.75rem"><button type="button" class="bigbtn" style="background:var(--accent);color:var(--on-accent);flex:1" data-action="cloud-create-account" '+(busy?"disabled":"")+'>'+
-        (busy==="create"||busy==="token"?"Creating your account…":"👤 Create my account")+'</button></div>'+
-        '<p class="dim" style="font-size:14px">⚠️ <b>Honest recovery note:</b> this account lives on this device/browser — there is no email or password to recover it with, so clearing site data loses it. We\'ll generate a sync token for your Shortcut next; keep this browser\'s data intact and you\'re set. (An optional email sign-in lives in Setup if you ever want one — it\'s rate-limited and never required.)</p>'+
+      if(!busy&&!cloudState.autoTried)setTimeout(cloudAutoCreateAccount,50);
+      html+='<p style="font-weight:900">'+(busy?"⏳ Creating your account automatically…":"⏳ Setting up your account…")+'</p>'+
+        '<p class="dim" style="font-size:14px">⚠️ <b>Honest recovery note:</b> this account lives on this device/browser — there is no email or password to recover it with, so clearing site data loses it. Keep this browser\'s data intact and you\'re set. (An optional email sign-in lives in Setup if you ever want one — never required.)</p>'+
+        (cloudState.autoTried&&!busy?'<div class="row" style="margin-top:.75rem"><button type="button" class="btn primary" data-action="cloud-auto-retry">↻ Try connecting again</button></div>':"")+
         '<div class="row" style="margin-top:1rem"><button type="button" class="btn ghost" data-action="wiz-back">‹ Back</button>'+
         '<button type="button" class="btn ghost" data-action="wiz-next">Skip, enter manually</button></div>';
     }else{
       html+='<p style="font-weight:900;color:var(--accent)">✅ Connected as @'+esc(cloudState.username||cloudState.displayName||"your account")+'</p>'+
         '<p class="dim" style="font-size:14px">⚠️ This account lives on this device/browser — clearing site data loses it (no email/password recovery). Your Shortcut token below is how Apple Health data gets in.</p>';
       if(cloudState.tokenPlain)html+=cloudTokenOnceHTML();
-      html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">📲 BUILD THE SYNC SHORTCUT</h3>'+cloudShortcutInstructionsHTML()+
+      html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">📲 ADD THE SYNC SHORTCUT</h3>'+cloudShortcutConnectHTML()+
         '<div class="row" style="margin-top:.75rem"><button type="button" class="btn dark" data-action="cloud-gen-token" '+(busy?"disabled":"")+'>'+
-        (busy==="token"?"Generating…":"🔑 Generate sync token")+'</button>'+
-        '<button type="button" class="btn ghost" data-action="cloud-revoke-token" '+(busy?"disabled":"")+'>🛑 Revoke sync token</button>'+
-        '<button type="button" class="btn ghost" data-action="cloud-sync-now" '+(busy?"disabled":"")+'>🍎 Check for synced stats</button></div>'+
-        '<p class="dim" style="font-size:13px">Generating a new token revokes the old one. Ran the Shortcut already? Tap “Check for synced stats” and your weight / body fat / muscle will pre-fill the next step.</p>'+
+        (busy==="token"?"Generating…":"🔑 Generate new token")+'</button>'+
+        '<button type="button" class="btn ghost" data-action="cloud-revoke-token" '+(busy?"disabled":"")+'>🛑 Revoke sync token</button></div>'+
+        '<p class="dim" style="font-size:13px">Generating a new token revokes the old one — paste the new one into the Shortcut. Ran it already? Tap “Check synced stats” and your weight / body fat / muscle will pre-fill the next step.</p>'+
         '<details style="margin-top:.75rem"><summary style="cursor:pointer;font-weight:900">✏️ Change username / display name</summary>'+
         '<div class="grid2" style="margin-top:.5rem"><div class="field"><label for="wiz-cloud-username">USERNAME (3–24 letters, numbers, _)</label>'+
         '<input id="wiz-cloud-username" data-cloud-field="username" autocomplete="off" value="'+esc(cloudState.draft.username)+'" placeholder="e.g. mickey_grinds"></div>'+
@@ -2639,6 +2638,25 @@ function cloudTokenOnceHTML(){
     '<button type="button" class="btn ghost" data-action="cloud-copy-ingest">📋 Copy ingest URL</button>'+
     '<button type="button" class="btn ghost" data-action="cloud-dismiss-token">Done — hide it</button></div></div>';
 }
+function cloudShortcutConnectHTML(){
+  var busy=cloudState.busy;
+  return '<a class="bigbtn" style="background:var(--accent);color:var(--on-accent);display:block;text-align:center;text-decoration:none;margin-top:.75rem" href="'+SHORTCUT_ICLOUD_URL+'" target="_blank" rel="noopener">🍎 ADD DAILY GRIND SYNC SHORTCUT</a>'+
+    '<ol class="steps-list" style="margin-top:.75rem"><li>Copy your sync token above first (📋 Copy token).</li>'+
+    '<li>Tap the big button → <b>Add Shortcut</b>.</li>'+
+    '<li>When it asks, <b>paste your token</b>, then run it once and tap <b>Allow</b> for Health access.</li></ol>'+
+    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn ghost" data-action="cloud-sync-now" '+(busy?"disabled":"")+'>🍎 Check synced stats</button></div>'+
+    '<p class="dim" style="font-size:13px"><b>Make it automatic (smart triggers):</b> Shortcuts → Automation → <b>9:00 PM daily</b> → Run Shortcut → Daily Grind Sync → Run Immediately; plus an <b>Apple Watch Workout Ends</b> automation the same way. Optional launcher: a home-screen shortcut that runs Daily Grind Sync then opens this page, so tapping the icon syncs first. Keep it silent — turn <b>Notify When Run</b> off (and delete any Show Notification action).</p>'+
+    '<details style="margin-top:.5rem"><summary style="cursor:pointer;font-weight:900">🔧 Advanced: build the Shortcut manually</summary>'+cloudShortcutInstructionsHTML()+'</details>';
+}
+function cloudAutoCreateAccount(){
+  if(cloudConnected()||cloudState.busy||cloudState.autoTried)return;
+  cloudState.autoTried=true;
+  var base=String((store.profile&&store.profile.name)||"grinder").toLowerCase().replace(/[^a-z0-9_]/g,"").slice(0,16);
+  if(base.length<3)base="grinder";
+  cloudState.draft.username=base+"_"+Math.floor(1000+Math.random()*9000);
+  cloudState.draft.displayName=String((store.profile&&store.profile.name)||"").slice(0,60);
+  cloudCreateUsernameAccount();
+}
 function cloudShortcutInstructionsHTML(){
   return '<ol class="steps-list">'+
     '<li>Copy your sync token and the ingest URL (<code>'+esc(cloudIngestUrl()||DEFAULT_CLOUD_URL+"/functions/v1/health-ingest")+'</code>) — both are in the dashed box above after you generate a token.</li>'+
@@ -2823,15 +2841,14 @@ function cloudSetupHTML(){
       '<input id="cloud-display-name" data-cloud-field="displayName" value="'+esc(d.displayName)+'" placeholder="e.g. Mickey"></div></div>'+
       '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-save-profile" '+(busy?"disabled":"")+'>💾 Save cloud profile</button></div>'+
       '<p class="dim" style="font-size:13px">This is what friends see on the live leaderboard, with your character tier and level. Sync runs on app open, shortly after today\'s stats change, and whenever you tap Sync now. Steps merge by taking the higher number; weight / body fat / muscle from the Shortcut win unless you just logged them here.</p>';
-    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">🍎 PERSONAL SHORTCUT SYNC TOKEN</h3>'+
-      '<p class="dim" style="font-size:14px">Generate a token, paste it into the <b>Daily Grind Sync</b> Shortcut (guide below), and Apple Health steps + weight / body fat / lean mass land here automatically — set the automation for <b>9:00 PM</b> daily. The token is shown <b>once</b>; only its SHA-256 hash is stored in the cloud. Generating a new token revokes the old one; revoke anytime to cut the Shortcut off.</p>'+
+    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">🍎 CONNECT APPLE HEALTH</h3>'+
+      '<p class="dim" style="font-size:14px">One tap adds the ready-made <b>Daily Grind Sync</b> Shortcut — paste your token when it asks, Allow Health, done. Steps + weight / body fat / lean mass then land here automatically. The token is shown <b>once</b>; only its SHA-256 hash is stored in the cloud. Generating a new token revokes the old one; revoke anytime to cut the Shortcut off.</p>'+
       '<div class="row"><button type="button" class="btn dark" data-action="cloud-gen-token" '+(busy?"disabled":"")+'>'+
       (busy==="token"?"Generating…":"🔑 Generate sync token")+'</button>'+
       '<button type="button" class="btn ghost" data-action="cloud-revoke-token" '+(busy?"disabled":"")+'>'+
       (busy==="revoke"?"Revoking…":"🛑 Revoke sync token")+'</button></div>';
     html+=cloudTokenOnceHTML();
-    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">📲 SHORTCUT SETUP (SUMMARY)</h3>'+
-      cloudShortcutInstructionsHTML();
+    html+=cloudShortcutConnectHTML();
   }
   html+=cloudEmailOptionalHTML();
   html+=cloudAdvancedHTML();
@@ -3332,6 +3349,7 @@ document.addEventListener("click",function(ev){
     cloudSync("manual").then(function(){if(cloudState.groupId)cloudLoadBoard();});
   }
   else if(action==="cloud-create-account"){cloudCreateUsernameAccount();}
+  else if(action==="cloud-auto-retry"){cloudState.autoTried=false;cloudAutoCreateAccount();}
   else if(action==="cloud-gen-token"){cloudGenerateToken();}
   else if(action==="cloud-revoke-token"){cloudRevokeToken();}
   else if(action==="cloud-copy-token"){if(cloudState.tokenPlain)copyText(cloudState.tokenPlain,"📋 Sync token copied — paste it into the Shortcut header, then hide it here.");}
