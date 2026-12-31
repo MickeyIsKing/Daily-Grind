@@ -391,7 +391,7 @@ function normalizeStore(s){
     out.settings.setupDismissed=!!s.settings.setupDismissed;
     out.settings.profileSkipped=!!s.settings.profileSkipped;
     out.settings.onboarded=!!s.settings.onboarded;
-    out.settings.wizardStep=[1,2,3,4].indexOf(Number(s.settings.wizardStep))>=0?Number(s.settings.wizardStep):1;
+    out.settings.wizardStep=Math.min(3,[1,2,3,4].indexOf(Number(s.settings.wizardStep))>=0?Number(s.settings.wizardStep):1);
     if(s.settings.ai&&typeof s.settings.ai==="object"){
       var ai=s.settings.ai;
       out.settings.ai={
@@ -681,6 +681,9 @@ function normalizeUrl(u){
   u=String(u||"").trim().replace(/[?#].*$/,"");
   if(!u)return "";
   if(!/^https?:\/\//i.test(u))u="https://"+u;
+  /* GitHub Pages paths are case-sensitive: lowercase daily-grind 404s.
+     Force the canonical capitalised address for this site. */
+  if(/^https?:\/\/mickeyisking\.github\.io\/daily-grind\/?$/i.test(u))return DEFAULT_PAGES_URL;
   return u;
 }
 function pagesUrl(){
@@ -777,8 +780,8 @@ function profileFormHTML(prefix){
 function wizardHTML(){
   var step=store.settings.wizardStep||1;
   var head='<div class="stack"><section class="card" style="border-color:var(--gold)" aria-label="Daily Grind setup">'+
-    '<p style="font-size:12px;font-weight:900;letter-spacing:.12em;margin:0">👋 WELCOME TO THE DAILY GRIND · SETUP '+step+' OF 4</p>'+
-    '<div class="bar" style="height:12px;margin:.6rem 0" role="progressbar" aria-label="Setup step '+step+' of 4" aria-valuenow="'+step+'" aria-valuemax="4"><div style="width:'+(step*25)+'%;background:var(--gold)"></div></div>';
+    '<p style="font-size:12px;font-weight:900;letter-spacing:.12em;margin:0">👋 WELCOME TO THE DAILY GRIND · SETUP '+step+' OF 3</p>'+
+    '<div class="bar" style="height:12px;margin:.6rem 0" role="progressbar" aria-label="Setup step '+step+' of 3" aria-valuenow="'+step+'" aria-valuemax="3"><div style="width:'+(Math.round(step*100/3))+'%;background:var(--gold)"></div></div>';
   var nav=function(back,nextLabel,nextAction){
     return '<div class="row" style="margin-top:1rem">'+(back?'<button type="button" class="btn ghost" data-action="wiz-back">‹ Back</button>':"")+
       '<button type="button" class="bigbtn" style="background:var(--accent);color:var(--on-accent);flex:1" data-action="'+nextAction+'">'+nextLabel+'</button></div>';
@@ -807,19 +810,12 @@ function wizardHTML(){
       '<li><b>XP, no randomness:</b> each quest = <b>20 XP</b> (100/day), Perfect Day 5/5 = +50, completed exercise +10, full workout +30, new PR +25. Your headline score is <b>x/5 quests today</b>.</li>'+
       '<li><b>Your guy:</b> starts a Pocket Nerd and gains size and armor — Iron Squire, Grind Knight, Armored Titan, Final Boss — as quests, streak and level climb. Consistency you can see.</li>'+
       '<li><b>Compete:</b> swap share codes with friends — or go live with optional cloud sync — compare today\'s x/5 and armor on the leaderboard, and drop the end-of-day report in the group chat.</li>'+
-      '<li><b>Weekly recap + boss battle</b> in the Week tab; trophies and PR history in Trophies.</li></ul>'+
-      nav(true,"Got it — next","wiz-next")+'</section></div>';
+      '<li><b>Weekly recap + boss battle</b> in the Week tab; trophies and PR history in Trophies.</li>'+
+      '<li><b>Food & targets:</b> log meals by typing the macros, use the nearby-restaurant suggestions, and follow the rule-based 🎯 targets — no paid extras needed.</li></ul>'+
+      '<p class="dim">☁️ <b>Optional cloud sync</b> lives in Setup for a live friends leaderboard and automatic Apple Health sync via Shortcut. Never required — everything works without it.</p>'+
+      nav(true,"🚀 Finish — start grinding","wiz-finish")+'</section></div>';
   }
-  return head+'<h2 class="fd" style="font-size:24px">4️⃣ ADD YOUR AI KEY 🤖 <span class="pill">STRONGLY RECOMMENDED</span></h2>'+
-    '<p class="dim"><b>With your own AI key you gain:</b> 📸 photo or typed food → instant macro estimates, 📍 location-aware meal suggestions refined for the actual place, and 🎯 AI-refined target weight × reps inline on each exercise from your logged lifts.</p>'+
-    '<p class="dim"><b>Without it</b> everything still works — manual food entry, rule-based targets, nearby-place suggestions — you just type more numbers yourself.</p>'+
-    '<ol class="steps-list"><li>Pick a provider below and tap its get-a-key link (OpenAI / Anthropic Claude / Google Gemini).</li>'+
-    '<li>Create a free API key there and add a few dollars of credit — a ChatGPT Plus / Claude Pro subscription does <b>not</b> include one. Each estimate costs a fraction of a cent.</li>'+
-    '<li>Paste the key below and tap <b>Save</b>. It is stored only on this phone, sent only to that provider when you tap an AI button, and left out of backups.</li></ol>'+
-    aiSetupHTML()+
-    '<p class="dim">☁️ <b>Optional cloud sync</b> also lives in Setup: connect your own Supabase project for a live friends leaderboard and automatic Apple Health sync via Shortcut. Totally optional, never required — the app is local-first and everything works without it.</p>'+
-    nav(true,"🚀 Finish — start grinding","wiz-finish")+
-    '<div class="row" style="margin-top:.5rem"><button type="button" class="btn ghost" data-action="wiz-finish">Skip for now — add it later in Setup</button></div></section></div>';
+  return head+'</section></div>';
 }
 function missionHTML(){
   var date=ui.date,d=day(date),type=missionFor(date,d.missionOverride),mission=MISSIONS[type];
@@ -1016,10 +1012,10 @@ function foodHTML(){
     '<button type="button" class="btn dashed" style="min-height:52px" data-action="pick-photo" aria-label="Choose a food photo from your library">🖼️</button></div>'+
     '<input type="file" id="camera-input" accept="image/*" capture="environment" class="sr" aria-label="Take a photo of your food">'+
     '<input type="file" id="library-input" accept="image/*" class="sr" aria-label="Choose a food photo from your library">'+
-    '<p class="dim" style="font-size:14px">Snap your plate or just type the food, then tap ✨ AI ESTIMATE (with your own AI key from Setup) — or type the macros yourself. Either way you review the numbers before logging.</p>';
+    '<p class="dim" style="font-size:14px">Snap your plate to remember it, type the food, and enter the macros yourself below — or use the nearby-restaurant suggestions. You review the numbers before logging.</p>';
   if(f.photo){
     html+='<div class="row" style="border:2px solid var(--cyan);border-radius:16px;background:var(--surface2);padding:.75rem"><img src="'+esc(f.photo)+'" alt="Your meal photo" style="height:64px;width:64px;border-radius:12px;object-fit:cover">'+
-      '<div style="flex:1"><b>📸 Photo attached</b><p class="dim" style="margin:.15rem 0;font-size:14px">Tap ✨ AI ESTIMATE below and your AI reads the plate — or fill in the macros yourself.</p></div>'+
+      '<div style="flex:1"><b>📸 Photo attached</b><p class="dim" style="margin:.15rem 0;font-size:14px">Fill in the macros yourself below.</p></div>'+
       '<button type="button" class="btn ghost" data-action="remove-photo" aria-label="Remove photo">🗑️</button></div>';
   }
   html+=aiFoodPanelHTML();
@@ -1321,8 +1317,8 @@ function setupHTML(){
   html+='<section class="card" style="border-color:var(--cyan)"><h2 class="fd" style="font-size:22px">⚙️ SETUP & SHARING</h2>'+
     '<p class="dim">This is the Daily Grind: one web page anyone can open, add to their home screen, and use with <b>their own data saved on their own phone</b>. '+
     'No account required and no server needed — optional cloud sync (below) is there if you want a live leaderboard. When the app updates, you get the new version on your next open while your logs stay put.</p>'+
-    '<p class="dim">Steps sync with one tap through an Apple Shortcut (below), and the optional AI features (food macro estimates, gym coach) run on each person\'s own API key. Everything else — Big Boy 5, per-set targets, Week boss, Trophies — just works.</p></section>';
-  html+=aiSetupHTML();
+    '<p class="dim">Steps sync with one tap through an Apple Shortcut (below). Food logging, nearby suggestions and rule-based targets are built in — no paid extras needed. Big Boy 5, per-set targets, Week boss and Trophies just work.</p></section>';
+  html+='<details class="card" id="ai-advanced"><summary>🔧 Advanced: bring your own AI key (optional)</summary><div class="stack">'+aiSetupHTML()+'</div></details>';
   html+=cloudSetupHTML();
   html+='<details class="card"><summary>🔧 Owner / publishing — only the person who hosts this page</summary><div class="stack">'+
     '<section class="card"><h2 class="fd" style="font-size:20px">1️⃣ CREATE YOUR FREE GITHUB ACCOUNT</h2>'+
@@ -1395,8 +1391,8 @@ function aiConfig(){
 function aiReady(){var c=aiConfig();return !!(c.provider&&c.apiKey);}
 function aiSetupHTML(){
   var c=aiConfig(),saved=aiReady();
-  var html='<section class="card" id="ai-setup" style="border-color:var(--gold);scroll-margin-top:1rem"><h2 class="fd" style="font-size:22px">🤖 YOUR AI — BRING YOUR OWN KEY</h2>'+
-    '<p class="dim">Connect <b>your</b> AI and it works throughout the app: type or photograph food and it estimates the macros (using the restaurant/place if you add it), and it refines the suggested target weight × reps inline on each exercise from your logged lifts.</p>'+
+  var html='<section class="card" id="ai-setup" style="scroll-margin-top:1rem"><h2 class="fd" style="font-size:20px">🤖 BRING YOUR OWN AI KEY (OPTIONAL)</h2>'+
+    '<p class="dim">Not needed to use Daily Grind. If you already have an AI API key, you can connect it for food macro estimates and refined inline targets.</p>'+
     '<p class="dim">This page has no server, so there is no shared AI account — each person uses their own API key and pays their own provider (typically a fraction of a cent per food estimate). A ChatGPT Plus / Claude Pro subscription does <b>not</b> include an API key; you create one free at the provider and add a few dollars of credit. No key? Everything still works: manual food entry, nearby-place suggestions, rule-based targets.</p>'+
     (saved?'<p style="font-weight:900;color:var(--accent)">✅ '+esc(AI_PROVIDERS[c.provider].label)+" connected · model <code>"+esc(c.model)+"</code> · key saved only on this phone</p>":"")+
     '<div class="field"><label for="ai-provider">AI PROVIDER</label><select id="ai-provider">'+
@@ -1419,11 +1415,7 @@ function aiSetupHTML(){
 function aiFoodPanelHTML(){
   var f=ui.mealForm,busy=ui.aiBusy==="food";
   var html='<div class="aipanel"><p class="font-display" style="margin:0">✨ AI MACRO ESTIMATE</p>';
-  if(!aiReady()){
-    html+='<p class="dim" style="margin:.35rem 0">Type the food above or snap a photo, and your own AI can estimate protein, calories, carbs and fat — add your key once in Setup. Until then, type the macros yourself below.</p>'+
-      '<button type="button" class="btn primary" data-action="add-ai-key">🤖 Add my AI key</button></div>';
-    return html;
-  }
+  if(!aiReady())return ""; /* AI is dormant/advanced-only: no upsell in Food. */
   html+='<p class="dim" style="margin:.35rem 0">Type the food in the MEAL box below and/or attach a photo, add where it is from, then tap estimate. The numbers land in the boxes below for you to review and edit before logging — nothing saves automatically.</p>'+
     '<div class="field"><label for="meal-place">WHERE FROM? (optional — restaurant / place improves the estimate)</label>'+
     '<input id="meal-place" data-meal-field="place" value="'+esc(f.place)+'" placeholder="e.g. Chipotle, a local cafe, home"></div>'+
@@ -1450,11 +1442,10 @@ function aiSuggestionFor(key){
 function coachBarHTML(mission){
   var busy=ui.aiBusy==="coach";
   var has=ui.aiTargetsDate===ui.date&&Object.keys(ui.aiTargets).length>0;
-  var html='<div class="aipanel" style="margin-top:.5rem"><p class="font-display" style="margin:0">🤖 GYM COACH — INLINE TARGETS</p>';
+  var html='<div class="aipanel" style="margin-top:.5rem"><p class="font-display" style="margin:0">📐 INLINE TARGETS</p>';
   if(!aiReady()){
-    html+='<p class="dim" style="margin:.35rem 0">The 🎯 suggested target on each exercise below is rule-based progression from your last session (top the rep range → add weight, land inside it → add a rep). Add your own AI key in Setup and your AI refines those same inline targets from your logged lifts.</p>'+
-      '<div class="row"><button type="button" class="btn primary" data-action="tab" data-tab="setup">🤖 Add my AI key</button>'+
-      '<button type="button" class="btn ghost" data-action="coach-fallback">📐 Explain my rule-based targets</button></div>';
+    html+='<p class="dim" style="margin:.35rem 0">The 🎯 suggested target on each exercise below is rule-based progression from your last session (top the rep range → add weight, land inside it → add a rep).</p>'+
+      '<div class="row"><button type="button" class="btn ghost" data-action="coach-fallback">📐 Explain my rule-based targets</button></div>';
   }else{
     html+='<p class="dim" style="margin:.35rem 0">Tap once and your AI reads your logged top/back-off sets and refines the 🎯 suggested target weight × reps <b>inline on each exercise below</b> — same place as always, before you log a set.</p>'+
       '<div class="row"><button type="button" class="btn" style="background:var(--gold);color:#000" data-action="coach-analyze" '+(busy?"disabled":"")+">"+
@@ -2776,7 +2767,7 @@ document.addEventListener("click",function(ev){
     var g=goals();
     showNotice("👑 Profile saved"+(name?", "+name:"")+" — goals: "+g.protein+"g protein · "+g.water+" oz water · "+g.steps.toLocaleString()+" steps"+(g.calories?" · ~"+g.calories.toLocaleString()+" cal":"")+" a day.",true);
   }
-  else if(action==="wiz-next"){store.settings.wizardStep=Math.min(4,(store.settings.wizardStep||1)+1);save();render();window.scrollTo(0,0);}
+  else if(action==="wiz-next"){store.settings.wizardStep=Math.min(3,(store.settings.wizardStep||1)+1);save();render();window.scrollTo(0,0);}
   else if(action==="wiz-back"){store.settings.wizardStep=Math.max(1,(store.settings.wizardStep||1)-1);save();render();window.scrollTo(0,0);}
   else if(action==="wiz-finish"){store.settings.onboarded=true;store.settings.wizardStep=1;ui.tab="mission";save();render();window.scrollTo(0,0);
     /* No welcome banner on Mission — clear any lingering setup notice. */
@@ -3046,7 +3037,7 @@ document.addEventListener("click",function(ev){
     var email=String(cloudState.draft.email||"").trim();
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setCloudStatus("☁️ Type a valid email first.");render();return;}
     cloudState.busy="otp";setCloudStatus("☁️ Sending your sign-in link…");render();
-    cloudFetch("/auth/v1/otp",{method:"POST",auth:false,body:{email:email,create_user:true,options:{email_redirect_to:window.location.origin+window.location.pathname}}})
+    cloudFetch("/auth/v1/otp",{method:"POST",auth:false,body:{email:email,create_user:true,options:{email_redirect_to:DEFAULT_PAGES_URL}}})
     .then(function(){
       cloudState.busy="";cloudState.otpSent=true;cloudState.draft.otp="";
       setCloudStatus("☁️ Sign-in email sent to "+email+" — tap the link in it and you will land back here signed in. If it shows a 6-digit code instead, type it below. (Check spam if it hides.)");
