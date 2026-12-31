@@ -2213,7 +2213,7 @@ function cloudErrorMessage(status,data){
   var msg="";
   if(data&&typeof data==="object")msg=data.msg||data.message||data.error_description||data.error||data.hint||"";
   if(typeof msg!=="string")msg="";
-  if(status===401||status===403)return msg||"Sign-in expired or not allowed — request a fresh email code.";
+  if(status===401||status===403)return msg||"Sign-in expired or not allowed — request a fresh sign-in link.";
   if(status===404)return msg||"Not found — check the project URL and that the backend tables/functions are deployed.";
   if(status===409)return msg||"That value is already taken (username?) — try another.";
   if(status===429)return "Too many requests — wait a minute and try again.";
@@ -2269,7 +2269,7 @@ function cloudRefreshSession(){
     return true;
   }).catch(function(){
     cloudState.session=null;cloudPersist();
-    setCloudStatus("☁️ Cloud sign-in expired — request a fresh email code in Setup. Local logging is unaffected.");
+    setCloudStatus("☁️ Cloud sign-in expired — request a fresh sign-in link in Setup. Local logging is unaffected.");
     if(ui.tab==="setup"||ui.tab==="compete")render();
     return false;
   });
@@ -2481,6 +2481,96 @@ function sha256Hex(text){
     }).join("");
   });
 }
+
+var CLOUD_PENDING_KEY="daily-grind-pending-magic-link";
+function cloudAdoptSession(accessToken,refreshToken,expiresAt,user){
+  if(!accessToken||!user||!user.id)throw new Error("Sign-in response was incomplete — request a fresh sign-in link.");
+  cloudState.session={access_token:accessToken,refresh_token:refreshToken||"",
+    userId:user.id,email:user.email||cloudState.draft.email||"",
+    expiresAt:expiresAt||(Date.now()+3600*1000)};
+  if(cloudState.ownerId&&cloudState.ownerId!==user.id){
+    cloudState.username="";cloudState.displayName="";cloudState.groupId="";
+    cloudState.baseline=null;cloudState.groups=null;cloudState.board=null;
+    cloudState.draft.username="";cloudState.draft.displayName="";
+  }
+  cloudState.ownerId=user.id;
+  if(!cloudState.displayName)cloudState.displayName=(store.profile&&store.profile.name)||"";
+  cloudState.draft.displayName=cloudState.displayName;
+  cloudState.draft.email=cloudState.session.email;
+  cloudPersist();
+}
+function cloudCompleteMagicTokens(tokens){
+  if(!tokens||!tokens.access_token||!cloudConfigured())return Promise.resolve(false);
+  cloudState.busy="magic";
+  setCloudStatus("☁️ Sign-in link received — finishing sign-in…");
+  return fetch(cloudState.url+"/auth/v1/user",{headers:{"apikey":cloudState.anonKey,"Authorization":"Bearer "+tokens.access_token}})
+  .then(function(res){
+    if(!res.ok)throw new Error("That sign-in link expired or was already used — request a fresh one below.");
+    return res.json();
+  }).then(function(user){
+    cloudAdoptSession(tokens.access_token,tokens.refresh_token,tokens.expiresAt,user);
+    try{window.sessionStorage.removeItem(CLOUD_PENDING_KEY);}catch(e){}
+    cloudState.busy="";cloudState.otpSent=false;cloudState.draft.otp="";
+    ui.tab="setup";
+    setCloudStatus("☁️ Signed in via email link — syncing today and loading your groups…");
+    render();
+    showNotice("☁️ Signed in — welcome to cloud sync. 👑",true);
+    cloudSync("manual").then(function(){cloudLoadGroups();});
+    return true;
+  }).catch(function(err){
+    cloudState.busy="";
+    try{window.sessionStorage.removeItem(CLOUD_PENDING_KEY);}catch(e){}
+    ui.tab="setup";
+    setCloudStatus("☁️ "+(err&&err.message?err.message:"Sign-in link did not work — request a fresh one."));
+    render();
+    showNotice("⚠️ That sign-in link expired or was already used — request a fresh one in Setup → Cloud sync.");
+    return false;
+  });
+}
+function cloudHandleHashReturn(){
+  /* Magic-link return: Supabase sends the session in the URL hash
+     (#access_token=...&refresh_token=...&type=magiclink), or an error
+     (#error=...&error_description=...). Parse, strip the hash so tokens
+     never linger in the address bar/history, then adopt or stash. */
+  try{
+    var hash=window.location.hash||"";
+    if(hash.length<2)return false;
+    var params=new URLSearchParams(hash.slice(1));
+    var errDesc=params.get("error_description")||params.get("error");
+    var access=params.get("access_token");
+    if(!errDesc&&!access)return false;
+    try{window.history.replaceState(null,"",window.location.pathname+window.location.search);}catch(e){}
+    if(errDesc){
+      ui.tab="setup";
+      cloudState.status="☁️ That sign-in link expired or was already used — request a fresh one below.";
+      ui.magicNotice="⚠️ That sign-in link expired — request a fresh one in Setup → Cloud sync.";
+      return true;
+    }
+    var expiresAt=0;
+    if(params.get("expires_at"))expiresAt=Number(params.get("expires_at"))*1000;
+    else if(params.get("expires_in"))expiresAt=Date.now()+Number(params.get("expires_in"))*1000;
+    var tokens={access_token:access,refresh_token:params.get("refresh_token")||"",expiresAt:expiresAt};
+    if(cloudConfigured()){
+      /* Complete after first render so status/notice have somewhere to land. */
+      setTimeout(function(){cloudCompleteMagicTokens(tokens);},0);
+    }else{
+      try{window.sessionStorage.setItem(CLOUD_PENDING_KEY,JSON.stringify(tokens));}catch(e){}
+      ui.tab="setup";
+      cloudState.status="☁️ Sign-in link received — paste the Supabase Project URL + anon key above and tap Save connection to finish signing in.";
+      ui.magicNotice="☁️ Almost signed in — save the cloud connection in Setup to finish.";
+    }
+    return true;
+  }catch(e){return false;}
+}
+function cloudCompletePendingMagic(){
+  try{
+    var raw=window.sessionStorage.getItem(CLOUD_PENDING_KEY);
+    if(!raw||!cloudConfigured())return false;
+    var tokens=JSON.parse(raw);
+    if(tokens&&tokens.access_token){cloudCompleteMagicTokens(tokens);return true;}
+  }catch(e){}
+  return false;
+}
 function cloudSetupHTML(){
   var d=cloudState.draft,connected=cloudConnected(),configured=cloudConfigured();
   var busy=cloudState.busy;
@@ -2494,7 +2584,7 @@ function cloudSetupHTML(){
     html+='<p style="font-weight:900;color:var(--accent)">✅ Signed in as '+esc(cloudState.session.email||"your account")+
       (cloudState.username?' · @'+esc(cloudState.username):"")+'</p>';
   }else if(configured){
-    html+='<p style="font-weight:900">☁️ Project saved — sign in with an email code below to turn sync on.</p>';
+    html+='<p style="font-weight:900">☁️ Project saved — sign in with an email link (or code) below to turn sync on.</p>';
   }
   html+='<p class="dim" id="cloud-status" role="status" style="font-weight:800">'+
     esc(cloudState.status||(connected?("☁️ "+cloudLastSyncedLabel()):""))+'</p>';
@@ -2507,16 +2597,16 @@ function cloudSetupHTML(){
       '<button type="button" class="btn ghost" data-action="cloud-sign-out" '+(busy?"disabled":"")+'>Sign out</button>':"")+'</div>'+
     '<p class="dim" style="font-size:13px">The URL + anon key and your sign-in session are stored only on this phone, in a separate slot from your logs — they are <b>left out of backup exports</b>. Never paste the service_role key here.</p>';
   if(!connected){
-    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">✉️ SIGN IN WITH AN EMAIL CODE</h3>'+
+    html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">✉️ SIGN IN WITH AN EMAIL LINK OR CODE</h3>'+
       '<div class="field"><label for="cloud-email">EMAIL</label>'+
       '<input id="cloud-email" data-cloud-field="email" type="email" autocomplete="email" value="'+esc(d.email)+'" placeholder="you@example.com"></div>'+
       '<div class="row" style="margin-top:.5rem"><button type="button" class="btn primary" data-action="cloud-send-code" '+(busy?"disabled":"")+'>'+
-      (busy==="otp"?"Sending…":"📧 Send code")+'</button></div>'+
-      '<div class="field" style="margin-top:.5rem"><label for="cloud-otp">6-DIGIT CODE FROM YOUR EMAIL</label>'+
+      (busy==="otp"?"Sending…":"📧 Send sign-in link")+'</button></div>'+
+      '<div class="field" style="margin-top:.5rem"><label for="cloud-otp">6-DIGIT CODE (ONLY IF YOUR EMAIL HAS ONE)</label>'+
       '<input id="cloud-otp" data-cloud-field="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="'+esc(d.otp)+'" placeholder="123456"></div>'+
       '<div class="row" style="margin-top:.5rem"><button type="button" class="btn dark" data-action="cloud-verify-code" '+(busy?"disabled":"")+'>'+
       (busy==="verify"?"Checking…":"✅ Verify & sign in")+'</button></div>'+
-      '<p class="dim" style="font-size:13px">No password — Supabase emails a one-time code. First sign-in creates your account.</p>';
+      '<p class="dim" style="font-size:13px">No password — we will email you a sign-in link (or code). Tap the link and it brings you right back here signed in; if your email shows a 6-digit code instead, type it above. First sign-in creates your account.</p>';
   }else{
     html+='<h3 class="fd" style="font-size:18px;margin-top:1rem">👤 CLOUD PROFILE</h3>'+
       '<div class="grid2"><div class="field"><label for="cloud-username">USERNAME (3–24 letters, numbers, _)</label>'+
@@ -2946,7 +3036,8 @@ document.addEventListener("click",function(ev){
   else if(action==="cloud-save-config"){
     var cfgErr=cloudSaveConfigFromDraft();
     if(cfgErr){setCloudStatus("☁️ "+cfgErr);render();return;}
-    setCloudStatus(cloudConfigured()?"☁️ Connection saved on this phone — now sign in with an email code.":"☁️ Cloud connection cleared. The app keeps working locally.");
+    if(cloudConfigured()&&cloudCompletePendingMagic()){render();return;}
+    setCloudStatus(cloudConfigured()?"☁️ Connection saved on this phone — now sign in with an email link (or code).":"☁️ Cloud connection cleared. The app keeps working locally.");
     render();
   }
   else if(action==="cloud-send-code"){
@@ -2954,11 +3045,11 @@ document.addEventListener("click",function(ev){
     if(cfgErr2){setCloudStatus("☁️ "+cfgErr2);render();return;}
     var email=String(cloudState.draft.email||"").trim();
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setCloudStatus("☁️ Type a valid email first.");render();return;}
-    cloudState.busy="otp";setCloudStatus("☁️ Sending your code…");render();
-    cloudFetch("/auth/v1/otp",{method:"POST",auth:false,body:{email:email,create_user:true}})
+    cloudState.busy="otp";setCloudStatus("☁️ Sending your sign-in link…");render();
+    cloudFetch("/auth/v1/otp",{method:"POST",auth:false,body:{email:email,create_user:true,options:{email_redirect_to:window.location.origin+window.location.pathname}}})
     .then(function(){
       cloudState.busy="";cloudState.otpSent=true;cloudState.draft.otp="";
-      setCloudStatus("☁️ Code sent to "+email+" — type the 6 digits below. (Check spam if it hides.)");
+      setCloudStatus("☁️ Sign-in email sent to "+email+" — tap the link in it and you will land back here signed in. If it shows a 6-digit code instead, type it below. (Check spam if it hides.)");
       render();var otpEl=document.getElementById("cloud-otp");if(otpEl)otpEl.focus();
     }).catch(function(err){
       cloudState.busy="";setCloudStatus("☁️ "+err.message);render();
@@ -3208,6 +3299,7 @@ function attachPhoto(file){
 }
 /* ---------- init: Shortcut sync return (?steps=NNNN&weight=NN) ---------- */
 (function init(){
+  cloudHandleHashReturn();
   try{
     var params=new URLSearchParams(window.location.search);
     /* Shortcut statistics can arrive formatted ("8,123" or "8123.0") —
@@ -3244,6 +3336,7 @@ function attachPhoto(file){
     }
   }catch(e){}
   render();
+  if(ui.magicNotice){showNotice(ui.magicNotice);ui.magicNotice="";}
   cloudInit();
   maybeRecapNotification();
   if(ui.recapBanner)showNotice(ui.recapBanner,true);
